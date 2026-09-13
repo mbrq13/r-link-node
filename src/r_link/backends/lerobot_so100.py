@@ -7,6 +7,7 @@ switches: ``safety.real_backend_enabled`` in the main profile and the CLI flag
 
 from __future__ import annotations
 
+import logging
 import time
 from pathlib import Path
 
@@ -16,6 +17,8 @@ import yaml
 from r_link.config import AppConfig
 from r_link.contracts import JointCommand, RobotState
 from r_link.ik.dls_mujoco import MujocoDlsIK
+
+log = logging.getLogger(__name__)
 
 
 def _calibration_dir_from_config(raw: dict[str, object], config_path: Path) -> Path | None:
@@ -104,10 +107,38 @@ class LerobotSO100Backend:
             calibration_dir=_calibration_dir_from_config(raw, path),
         )
         self.robot = SO100Follower(config)
-        self.robot.connect()
+        self._connect_disarmed()
         self.kinematics = MujocoDlsIK(app_config)
         self._previous_q: np.ndarray | None = None
         self._previous_time: float | None = None
+        self._motion_armed = False
+
+    def _connect_disarmed(self) -> None:
+        """Open and validate the bus without changing motor controller state.
+
+        LeRobot's ``SO100Follower.connect()`` calls ``configure()``. That
+        routine disables/re-enables torque and changes acceleration settings;
+        it does not first synchronise each motor's Goal_Position to its
+        present position. An old target held by a servo can consequently
+        produce a jump at connection. R//LINK owns a calibrated arm and must
+        preserve its controller configuration, so it only performs LeRobot's
+        bus handshake here. The first ``apply`` writes a bounded target before
+        it enables torque.
+        """
+
+        bus = self.robot.bus
+        try:
+            bus.connect()
+            if not self.robot.is_calibrated:
+                raise RuntimeError(
+                    "SO-ARM calibration in motor registers does not match the local calibration file; "
+                    "refusing to enable motion"
+                )
+        except Exception:
+            if bus.is_connected:
+                bus.disconnect(disable_torque=False)
+            raise
+        log.info("SO-ARM bus connected disarmed; torque/controller configuration was not changed")
 
     def _observation(self) -> dict[str, float]:
         return self.robot.get_observation()
@@ -143,7 +174,19 @@ class LerobotSO100Backend:
         action[f"{self.app_config.robot.gripper_joint}.pos"] = float(
             self.gripper_closed + command.gripper_target * (self.gripper_open - self.gripper_closed)
         )
-        self.robot.send_action(action)
+        sent_action = self.robot.send_action(action)
+        # A goal is now in every servo before torque can be enabled. This is
+        # intentionally after send_action: enabling torque first can execute a
+        # stale Goal_Position that was stored by a previous application.
+        if not self._motion_armed:
+            self.robot.bus.enable_torque()
+            self._motion_armed = True
+        log.info(
+            "SO-ARM ACTION SENT model_deg=%s driver_targets_deg=%s sent=%s",
+            np.round(model_deg, 3).tolist(),
+            {name: round(value, 3) for name, value in action.items()},
+            {name: round(float(value), 3) for name, value in sent_action.items()},
+        )
         return self.state()
 
     def close(self) -> None:

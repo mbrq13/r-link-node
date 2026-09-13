@@ -472,6 +472,7 @@ async def _handle_ws_message(
 ) -> dict[str, object]:
     if not isinstance(message, dict) or not isinstance(message.get("type"), str):
         return {"type": "error", "error": "message must contain string type"}
+    gateway: SafetyGateway | None = None
     try:
         gateway = _require_gateway(runtime, session_id, token)
         kind = message["type"]
@@ -505,6 +506,17 @@ async def _handle_ws_message(
             state = gateway.emergency_stop("websocket stop")
             return {"type": "stop", "state": state.as_dict()}
         return {"type": "error", "error": f"unknown message type {kind!r}"}
+    except ConnectionError:
+        # A missing status packet is a physical communication fault, not a
+        # normal browser error. Release torque immediately and require a fresh
+        # node process before another connection can be made.
+        log.exception("SO-ARM communication fault; entering emergency stop")
+        if gateway is not None:
+            try:
+                gateway.emergency_stop("hardware communication fault")
+            except Exception:
+                log.exception("SO-ARM stop also reported a communication error")
+        return {"type": "error", "error": "hardware communication lost; emergency stop active"}
     except (KeyError, RuntimeError, SafetyViolation, SessionError, TypeError, ValueError) as exc:
         return {"type": "error", "error": str(exc)}
 

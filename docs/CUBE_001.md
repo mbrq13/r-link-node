@@ -29,6 +29,11 @@ development. The public Cube server uses the control path above.
   LeRobot/Feetech backend. It needs `SOARM_CONFIG_PATH` and a valid,
   per-assembled-arm `ROBOT_PROFILE_PATH`. Missing/invalid inputs leave the API
   running as `NOT_READY`; they never fall back to guessed servo limits.
+- Physical startup performs only a serial handshake and calibration check. It
+  deliberately does not call LeRobot's generic follower configuration, which
+  toggles torque and controller settings. On its first accepted command,
+  R//LINK writes the bounded targets before enabling torque, so an old servo
+  `Goal_Position` cannot be executed on connection.
 
 ## Session and failure behavior
 
@@ -39,6 +44,9 @@ development. The public Cube server uses the control path above.
   physical SO-ARM this disables torque and releases the serial backend; a node
   restart and fresh session are required before any reconnection.
 - The browser sends heartbeats every 400 ms. The default timeout is 1.5 seconds.
+- A lost Feetech status packet is treated as an emergency stop immediately;
+  the socket receives an error, torque is released when possible, and the node
+  must be restarted after physical inspection.
 - STOP marks the session stopped. The next operator must request a new session,
   which is the explicit software re-arm. It is not a substitute for physical
   inspection or an emergency-stop circuit.
