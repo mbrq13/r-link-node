@@ -99,6 +99,9 @@ class LerobotSO100Backend:
         )
         self.gripper_closed = float(raw.get("gripper_closed", 0.0))
         self.gripper_open = float(raw.get("gripper_open", 100.0))
+        self.torque_enable_retries = int(raw.get("torque_enable_retries", 2))
+        if self.torque_enable_retries < 0:
+            raise ValueError("torque_enable_retries must be >= 0")
         config = SO100FollowerConfig(
             port=str(raw["port"]),
             id=str(raw.get("robot_id", "so100_follower")),
@@ -179,7 +182,11 @@ class LerobotSO100Backend:
         # intentionally after send_action: enabling torque first can execute a
         # stale Goal_Position that was stored by a previous application.
         if not self._motion_armed:
-            self.robot.bus.enable_torque()
+            # A single Feetech status packet can occasionally be lost even
+            # though a preceding bus handshake/read succeeds. Targets are
+            # already bounded and stored, so a small bounded retry is safe;
+            # any persistent fault still propagates to the emergency stop.
+            self.robot.bus.enable_torque(num_retry=self.torque_enable_retries)
             self._motion_armed = True
         log.info(
             "SO-ARM ACTION SENT model_deg=%s driver_targets_deg=%s sent=%s",
