@@ -126,12 +126,52 @@ def main(argv: list[str] | None = None) -> int:
             goal = bus.sync_read("Goal_Position", normalize=False, num_retry=2)
             voltage = bus.sync_read("Present_Voltage", normalize=False, num_retry=2)
             temperature = bus.sync_read("Present_Temperature", normalize=False, num_retry=2)
+            diagnostics = {
+                register: bus.sync_read(register, normalize=False, num_retry=2)
+                for register in (
+                    "Operating_Mode",
+                    "Lock",
+                    "Max_Torque_Limit",
+                    "Torque_Limit",
+                    "Goal_Velocity",
+                    "Acceleration",
+                    "P_Coefficient",
+                    "I_Coefficient",
+                    "D_Coefficient",
+                    "Present_Load",
+                    "Present_Velocity",
+                    "Status",
+                    "Moving",
+                )
+            }
             print("\nRead-only controller registers (raw encoder units; voltage is tenths of V):")
             print("motor          torque  goal  present  voltage  temperature")
             for name in (*app_config.robot.arm_joints, app_config.robot.gripper_joint):
                 print(
                     f"{name:14s} {int(torque[name]):6d} {int(goal[name]):5d} "
                     f"{int(encoder[name]):8d} {int(voltage[name]):7d} {int(temperature[name]):12d}"
+                )
+            print(
+                "\nController diagnostics (all values are raw; Operating_Mode=0 means position mode):"
+            )
+            print(
+                "motor          mode lock max_torque torque_limit velocity acceleration pid(P,I,D) load vel status moving"
+            )
+            for name in (*app_config.robot.arm_joints, app_config.robot.gripper_joint):
+                print(
+                    f"{name:14s} {int(diagnostics['Operating_Mode'][name]):4d} "
+                    f"{int(diagnostics['Lock'][name]):4d} "
+                    f"{int(diagnostics['Max_Torque_Limit'][name]):10d} "
+                    f"{int(diagnostics['Torque_Limit'][name]):12d} "
+                    f"{int(diagnostics['Goal_Velocity'][name]):8d} "
+                    f"{int(diagnostics['Acceleration'][name]):12d} "
+                    f"({int(diagnostics['P_Coefficient'][name])},"
+                    f"{int(diagnostics['I_Coefficient'][name])},"
+                    f"{int(diagnostics['D_Coefficient'][name])}) "
+                    f"{int(diagnostics['Present_Load'][name]):4d} "
+                    f"{int(diagnostics['Present_Velocity'][name]):3d} "
+                    f"{int(diagnostics['Status'][name]):6d} "
+                    f"{int(diagnostics['Moving'][name]):6d}"
                 )
 
         if args.write_snapshot is not None:
