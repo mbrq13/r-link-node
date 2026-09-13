@@ -107,6 +107,25 @@ El backend real arranca desarmado. Pulsa `N` sólo cuando el estado leído y el
 TCP calculado sean coherentes. `Esc` enclava el hold lógico, pero no reemplaza
 el E-stop físico.
 
+## Primer movimiento real: commissioning por joint
+
+Antes de disponer de límites físicos completos, sólo se permite un primer test
+de dirección mediante una envolvente temporal de ±0.25° alrededor de una
+lectura actual. Captura una snapshot inmediatamente antes de prepararla:
+
+```bash
+uv run --extra real python scripts/inspect_so100_state.py \
+  --write-snapshot outputs/soarm-001-observation.json
+uv run python scripts/prepare_so100_commissioning.py
+```
+
+El segundo comando no abre el puerto ni mueve el brazo. Genera bajo `outputs/`
+un perfil y config temporal, e imprime el único comando de inicio permitido.
+Con un corte físico de potencia/E-stop accesible, usa exactamente una pulsación
+`+` o `-` sobre un joint y luego **STOP**. No ejecutes `home`, gripper, código o
+teleoperación cartesiana en este modo. Regenera la snapshot y el perfil antes
+de probar el siguiente joint.
+
 ## Criterio de aceptación
 
 - joint leído y mostrado coinciden en signo y cero;
