@@ -1,8 +1,8 @@
 """Create a no-motion, narrow-envelope profile for the first SO-ARM joint test.
 
 This script never connects to a motor. It converts a fresh read-only snapshot
-into a temporary Cube calibration profile that permits only +/- 0.25 degrees
-around the observed pose. It is intentionally unsuitable for normal operation.
+into a temporary Cube calibration profile with a separately bounded single
+joint step. It is intentionally unsuitable for normal operation.
 """
 
 from __future__ import annotations
@@ -61,6 +61,15 @@ def parser() -> argparse.ArgumentParser:
         default=0.5,
         help="Outer commissioning guard around the snapshot (default: 0.5).",
     )
+    result.add_argument(
+        "--step-deg",
+        type=float,
+        default=None,
+        help=(
+            "Single requested joint step. Defaults to half --safe-window-deg so the "
+            "target remains inside the envelope if the passive arm drifts slightly."
+        ),
+    )
     return result
 
 
@@ -82,6 +91,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     if args.safe_window_deg <= 0 or args.physical_window_deg <= 0:
         raise SystemExit("commissioning windows must be positive")
+    step_deg = args.safe_window_deg / 2 if args.step_deg is None else args.step_deg
+    if not 0 < step_deg < args.safe_window_deg:
+        raise SystemExit("step-deg must be > 0 and strictly smaller than safe-window-deg")
     snapshot_path = args.snapshot.expanduser().resolve()
     real_config_path = args.real_config.expanduser().resolve()
     teleop_path = args.teleop_config.expanduser().resolve()
@@ -129,8 +141,8 @@ def main(argv: list[str] | None = None) -> int:
         f"SOARM_CONFIG_PATH={real_config_path} "
         f"ROBOT_PROFILE_PATH={profile_path} "
         f"TELEOP_CONFIG_PATH={teleop_output} "
-        f"TELEOP_STEP_SIZE={args.safe_window_deg} "
-        f"MAX_COMMAND_DELTA={args.safe_window_deg} "
+        f"TELEOP_STEP_SIZE={step_deg} "
+        f"MAX_COMMAND_DELTA={step_deg} "
         "uv run --extra real --extra web r-link-cube --host 127.0.0.1 --port 8000"
     )
     return 0
