@@ -25,8 +25,7 @@ def test_joint_mapping_loads_a_device_profile(tmp_path: Path) -> None:
     profile = tmp_path / "configs" / "robots" / "soarm-001" / "mapping.yaml"
     profile.parent.mkdir(parents=True)
     profile.write_text(
-        "joint_signs: [1, -1, 1, -1, 1]\n"
-        "joint_offsets_deg: [1, 2, 3, 4, 5]\n",
+        "joint_signs: [1, -1, 1, -1, 1]\njoint_offsets_deg: [1, 2, 3, 4, 5]\n",
         encoding="utf-8",
     )
 
