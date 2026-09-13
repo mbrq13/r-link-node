@@ -39,6 +39,27 @@ logical; los límites seguros de teleoperación siguen viviendo por separado en
 `configs/cube/so100_calibration.yaml`, pues requieren validar topes y
 colisiones en la geometría ya ensamblada. Nunca sustituyas uno por el otro.
 
+## Inspección sin movimiento
+
+Antes de habilitar el backend real, verifica la lectura contra el brazo físico:
+
+```bash
+uv run --extra real python scripts/inspect_so100_state.py
+```
+
+Esta utilidad abre el bus, hace ping y lee `Present_Position` usando la
+calibración del perfil. No llama a `SO100Follower.connect()`, no cambia torque,
+no escribe registros y no envía targets. Muestra los ángulos que R//LINK
+interpretará con `joint_signs` y `joint_offsets_deg`, además del TCP inferido.
+
+Para compararlo visualmente sin mandar movimiento al brazo, añade `--viewer`.
+La ventana de MuJoCo refleja las lecturas físicas en tiempo real; cierra la
+ventana para soltar el puerto serie:
+
+```bash
+uv run --extra real python scripts/inspect_so100_state.py --viewer
+```
+
 ## Desbloqueo deliberado
 
 En una copia revisada de `teleop_so100.yaml`, cambia:
