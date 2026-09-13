@@ -1,0 +1,50 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "r-link"
+version = "0.1.0"
+description = "Safe Cartesian keyboard teleoperation for SO-100/SO-101 in MuJoCo"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "mujoco>=3.2,<4",
+  "numpy>=1.26,<3",
+  "pynput>=1.8,<2",
+  "PyYAML>=6.0,<7",
+]
+
+[project.optional-dependencies]
+viser = [
+  "viser>=1.0,<2",
+  "yourdfpy>=0.0.58",
+]
+real = [
+  "lerobot[feetech]",
+]
+web = [
+  "fastapi>=0.115,<1",
+  "uvicorn[standard]>=0.30,<1",
+]
+dev = [
+  "httpx2>=2,<3",
+  "pytest>=8,<10",
+  "ruff>=0.9",
+]
+
+[project.scripts]
+r-link-teleop = "r_link.cli:teleop_main"
+r-link-validate-assets = "r_link.cli:validate_assets_main"
+r-link-cube = "r_link.cube.api:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/r_link"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"

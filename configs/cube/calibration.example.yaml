@@ -1,0 +1,15 @@
+# Copy to configs/cube/so100_calibration.yaml after measuring YOUR assembled arm.
+# This profile is deliberately non-operational: values are placeholders, never
+# substitute generic SO-100 limits for physical end-stop validation.
+profile_id: so100-REPLACE_AFTER_CALIBRATION
+joints:
+  - joint: 1
+    name: shoulder_pan
+    physical_min_deg: REPLACE
+    physical_max_deg: REPLACE
+    safe_min_deg: REPLACE
+    safe_max_deg: REPLACE
+    zero_offset_deg: REPLACE
+    direction: REPLACE_WITH_1_OR_MINUS_1
+# Repeat one entry per actuated arm joint. The loader rejects this file until it
+# is completed with real calibration numbers.

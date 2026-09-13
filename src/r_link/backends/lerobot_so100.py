@@ -1,0 +1,101 @@
+"""Guarded LeRobot follower backend for the physical SO-100.
+
+This module is deliberately lazy-imported and requires two independent safety
+switches: ``safety.real_backend_enabled`` in the main profile and the CLI flag
+``--enable-real``. Hardware calibration remains owned by LeRobot.
+"""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+import numpy as np
+import yaml
+
+from r_link.config import AppConfig
+from r_link.contracts import JointCommand, RobotState
+from r_link.ik.dls_mujoco import MujocoDlsIK
+
+
+class LerobotSO100Backend:
+    def __init__(
+        self,
+        app_config: AppConfig,
+        real_config_path: str | Path,
+        *,
+        enable_real: bool,
+    ) -> None:
+        if not enable_real or not app_config.safety.real_backend_enabled:
+            raise RuntimeError(
+                "Real motion is locked. Set safety.real_backend_enabled=true in a reviewed "
+                "profile and pass --enable-real after completing LeRobot calibration."
+            )
+        try:
+            from lerobot.robots.so_follower import SO100Follower, SO100FollowerConfig
+        except ImportError as exc:
+            raise RuntimeError(
+                "LeRobot SO-100 support is unavailable. Install with: uv sync --extra real"
+            ) from exc
+
+        path = Path(real_config_path).expanduser().resolve()
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        self.app_config = app_config
+        self.motor_names = app_config.robot.arm_joints
+        self.signs = np.asarray(raw.get("joint_signs", [1] * 5), dtype=float)
+        self.offsets_deg = np.asarray(raw.get("joint_offsets_deg", [0] * 5), dtype=float)
+        if self.signs.shape != (5,) or self.offsets_deg.shape != (5,) or np.any(self.signs == 0):
+            raise ValueError("real joint_signs/offsets must contain five valid values")
+        self.gripper_closed = float(raw.get("gripper_closed", 0.0))
+        self.gripper_open = float(raw.get("gripper_open", 100.0))
+        config = SO100FollowerConfig(
+            port=str(raw["port"]),
+            id=str(raw.get("robot_id", "so100_follower")),
+            use_degrees=bool(raw.get("use_degrees", True)),
+            max_relative_target=float(raw.get("max_relative_target", 2.0)),
+        )
+        self.robot = SO100Follower(config)
+        self.robot.connect()
+        self.kinematics = MujocoDlsIK(app_config)
+        self._previous_q: np.ndarray | None = None
+        self._previous_time: float | None = None
+
+    def _observation(self) -> dict[str, float]:
+        return self.robot.get_observation()
+
+    def state(self) -> RobotState:
+        observation = self._observation()
+        measured_deg = np.array(
+            [float(observation[f"{name}.pos"]) for name in self.motor_names], dtype=float
+        )
+        q = np.deg2rad(self.signs * measured_deg + self.offsets_deg)
+        now = time.monotonic()
+        if self._previous_q is None or self._previous_time is None:
+            dq = np.zeros_like(q)
+        else:
+            dq = (q - self._previous_q) / max(now - self._previous_time, 1e-6)
+        self._previous_q = q.copy()
+        self._previous_time = now
+        gripper_raw = float(observation[f"{self.app_config.robot.gripper_joint}.pos"])
+        gripper = (gripper_raw - self.gripper_closed) / (self.gripper_open - self.gripper_closed)
+        pose = self.kinematics.forward_pose(q)
+        return RobotState(
+            timestamp_s=now,
+            q=q,
+            dq=dq,
+            tcp_pose7=pose,
+            gripper_opening=gripper,
+        )
+
+    def apply(self, command: JointCommand) -> RobotState:
+        model_deg = np.rad2deg(command.q_target)
+        robot_deg = (model_deg - self.offsets_deg) / self.signs
+        action = {f"{name}.pos": float(value) for name, value in zip(self.motor_names, robot_deg)}
+        action[f"{self.app_config.robot.gripper_joint}.pos"] = float(
+            self.gripper_closed + command.gripper_target * (self.gripper_open - self.gripper_closed)
+        )
+        self.robot.send_action(action)
+        return self.state()
+
+    def close(self) -> None:
+        self.robot.disconnect()

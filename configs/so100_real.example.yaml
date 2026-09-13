@@ -1,0 +1,11 @@
+# Copiar como configs/so100_real.yaml y adaptar después de calibrar con LeRobot.
+# El backend exige además --enable-real para poder enviar comandos.
+port: /dev/ttyACM0
+robot_id: so100_follower
+use_degrees: true
+joint_signs: [1, 1, 1, 1, 1]
+joint_offsets_deg: [0, 0, 0, 0, 0]
+max_command_rate_hz: 30
+max_relative_target: 2.0
+gripper_closed: 0.0
+gripper_open: 100.0

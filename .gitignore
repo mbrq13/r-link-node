@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+outputs/
+configs/so100_real.yaml
+.env
+.env.*
+!.env.example
+cloudflare/*.json
+cloudflare/*.pem
+cloudflare/*.log
+web/static/config.local.js
+calibration/
+configs/cube/so100_calibration.yaml

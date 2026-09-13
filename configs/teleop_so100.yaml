@@ -1,0 +1,78 @@
+# Contrato inicial; se convierte en parámetros de CLI en la fase de implementación.
+# Última actualización: 2026-08-25
+
+control_rate_hz: 30
+physics_rate_hz: 500
+frame: base
+
+keyboard:
+  x_positive: w
+  x_negative: s
+  y_positive: a
+  y_negative: d
+  z_positive: r
+  z_negative: f
+  roll_positive: u
+  roll_negative: m
+  pitch_positive: i
+  pitch_negative: k
+  yaw_positive: j
+  yaw_negative: l
+  gripper_open: o
+  gripper_close: p
+  precision_toggle: t
+  hold: space
+  emergency_stop: esc
+  rearm: n
+  home: h
+  quit: q
+
+motion:
+  tcp_step_m: 0.004
+  precision_tcp_step_m: 0.001
+  # A 30 Hz: 0.004 m/repetición = 0.12 m/s; precisión = 0.03 m/s.
+  max_tcp_speed_m_s: 0.12
+  max_tcp_step_m: 0.004
+  orientation_step_deg: 3.0
+  precision_orientation_step_deg: 1.0
+  max_orientation_speed_deg_s: 90.0
+  gripper_step_fraction: 0.02
+  precision_gripper_step_fraction: 0.005
+  max_gripper_speed_fraction_s: 0.60
+
+ik:
+  solver: mujoco_dls
+  position_weight: 1.0
+  # El SO-100 tiene 5 GDL: posición tiene prioridad y orientación es secundaria.
+  orientation_weight: 0.25
+  damping: 0.03
+  singularity_damping: 0.15
+  warm_start: measured_joint_state
+  joint_speed_fraction_of_urdf_limit: 0.35
+  reachability_position_tolerance_m: 0.0025
+  reachability_orientation_tolerance_deg: 1.5
+
+safety:
+  # Caja conservadora en el frame base del MJCF new-calibration.
+  workspace:
+    min: [0.08, -0.28, 0.035]
+    max: [0.43, 0.28, 0.42]
+  target_timeout_s: 0.20
+  require_deadman_for_real: true
+  collision_margin_m: 0.02
+  real_backend_enabled: false
+  # El target no puede adelantarse indefinidamente al TCP limitado en velocidad.
+  max_tracking_error_m: 0.020
+  max_orientation_tracking_error_deg: 12.0
+
+robot:
+  scene: assets/scenes/teleop_scene.xml
+  tcp_site: gripperframe
+  target_body: tcp_target
+  rejected_target_body: rejected_target
+  arm_joints: [shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll]
+  joint_velocity_limits_rad_s: [1.0, 1.0, 1.0, 1.0, 1.0]
+  joint_acceleration_limits_rad_s2: [2.0, 2.0, 2.0, 2.0, 2.0]
+  gripper_joint: gripper
+  home_q_rad: [0.0, -0.5, 0.8, -0.3, 0.0]
+  home_gripper_fraction: 0.65

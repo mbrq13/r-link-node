@@ -1,0 +1,165 @@
+from __future__ import annotations
+
+import asyncio
+import time
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from r_link.config import DEFAULT_CONFIG_PATH, load_config
+from r_link.cube.api import create_app
+from r_link.cube.calibration import CalibrationProfile, JointCalibration
+from r_link.cube.code import ProgramValidationError, RestrictedProgramValidator, SafeCodeRunner
+from r_link.cube.gateway import GatewayConfig, SafetyGateway, SafetyViolation
+from r_link.cube.robots import MockRobot
+from r_link.cube.session import SessionManager
+from r_link.cube.settings import CubeSettings
+from r_link.cube.watchdog import Watchdog
+
+
+def profile() -> CalibrationProfile:
+    return CalibrationProfile(
+        "test-profile",
+        tuple(JointCalibration(f"joint_{index}", index, -60, 60, -30, 30) for index in range(1, 6)),
+    )
+
+
+def ready_gateway() -> tuple[MockRobot, SessionManager, SafetyGateway, str, str]:
+    robot = MockRobot()
+    robot.connect()
+    sessions = SessionManager()
+    session = sessions.start()
+    gateway = SafetyGateway(robot, profile(), sessions, lambda: True, GatewayConfig(2, 5))
+    return robot, sessions, gateway, session.session_id, session.token
+
+
+def test_gateway_enforces_range_delta_and_global_stop() -> None:
+    robot, _, gateway, session_id, token = ready_gateway()
+    gateway.teleop_step(session_id, token, 1, 1)
+    assert robot.positions[0] == 2
+    # At a boundary the requested jog is a no-op rather than a fictitious target.
+    robot.positions[0] = 30
+    assert gateway.teleop_step(session_id, token, 1, 1).joint_positions_deg[0] == 30
+    with pytest.raises(SafetyViolation, match="outside safe range"):
+        gateway.move_joint(session_id, token, 1, 31, source="test")
+    with pytest.raises(SafetyViolation, match="exceeds"):
+        gateway.move_joint(session_id, token, 2, 10, source="test")
+    gateway.emergency_stop("test")
+    assert robot.commands[-1].kind == "STOP"
+    with pytest.raises(Exception, match="not active"):
+        gateway.teleop_step(session_id, token, 1, -1)
+
+
+def test_session_is_single_owner_and_watchdog_stops_robot() -> None:
+    robot, sessions, gateway, session_id, token = ready_gateway()
+    with pytest.raises(Exception, match="already controlled"):
+        sessions.start()
+    expired: list[str] = []
+    watchdog = Watchdog(0.1, lambda sid: (expired.append(sid), gateway.emergency_stop("timeout")))
+    watchdog.begin(session_id)
+    watchdog.check(now_s=10**9)
+    assert expired == [session_id]
+    assert robot.commands[-1].kind == "STOP"
+    with pytest.raises(Exception, match="not active"):
+        sessions.authenticate(session_id, token)
+
+
+def test_restricted_code_is_ast_validated_and_cancelled_safely() -> None:
+    robot, _, gateway, session_id, token = ready_gateway()
+    validator = RestrictedProgramValidator(profile(), GatewayConfig(2, 5))
+    for source in ("import os", "for x in range(2):\n  robot.home()", "robot.__class__()"):
+        with pytest.raises(ProgramValidationError):
+            validator.validate(source, robot.get_state())
+    with pytest.raises(ProgramValidationError, match="unknown joint"):
+        validator.validate("robot.move_joint(99, 1)", robot.get_state())
+    program = validator.validate("robot.move_joint(1, 2)\nsleep(1)", robot.get_state())
+    runner = SafeCodeRunner(gateway)
+
+    async def run_and_cancel() -> None:
+        task = asyncio.create_task(runner.run(program, session_id, token))
+        await asyncio.sleep(0.02)
+        runner.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(run_and_cancel())
+    assert robot.positions[0] == 2
+
+
+def test_sim_robot_gripper_commands_reach_the_requested_endpoints() -> None:
+    from r_link.cube.robots import SimRobot
+
+    robot = SimRobot(load_config())
+    robot.connect()
+    try:
+        assert robot.close_gripper().gripper_opening < 0.01
+        assert robot.open_gripper().gripper_opening > 0.99
+    finally:
+        robot.disconnect()
+
+
+def cube_settings() -> CubeSettings:
+    return CubeSettings(
+        robot_backend="mock",
+        robot_profile_path=None,
+        soarm_config_path=None,
+        allowed_origins=("http://localhost:3000",),
+        watchdog_timeout_s=1.5,
+        heartbeat_interval_s=0.5,
+        teleop_step_deg=2,
+        max_command_delta_deg=5,
+        camera_enabled=False,
+        camera_url=None,
+        sim_viewer_enabled=False,
+        hourly_rate=8,
+        currency="USD",
+        robot_location="Lima, Peru",
+        request_demo_url=None,
+        node_id="test-cube",
+        node_name="Test Cube",
+        teleop_config_path=Path(DEFAULT_CONFIG_PATH),
+    )
+
+
+def test_api_session_websocket_stop_and_static_frontend() -> None:
+    with TestClient(create_app(cube_settings())) as client:
+        health = client.get("/health")
+        assert health.status_code == 200
+        assert health.json()["status"] == "AVAILABLE"
+        assert client.get("/docs/cube").status_code == 200
+        session = client.post("/api/session/start").json()
+        response = client.post("/api/session/start")
+        assert response.status_code == 403
+        with client.websocket_connect(
+            f"/ws/session/{session['session_id']}?token={session['token']}"
+        ) as socket:
+            assert socket.receive_json()["type"] == "connected"
+            socket.send_json({"type": "teleop_keydown", "joint": 1, "direction": 1})
+            assert socket.receive_json()["state"]["joints"]["shoulder_pan"] == 2
+            socket.send_json({"type": "gripper_open"})
+            assert socket.receive_json()["state"]["gripper_opening"] == 1
+        preflight = client.post(
+            "/api/code/run",
+            json={**session, "source": "robot.move_joint(1, 2)", "run_on_real": False},
+        )
+        assert preflight.status_code == 200
+        assert preflight.json()["preflight_passed"] is True
+        assert preflight.json()["run_started"] is True
+        for _ in range(20):
+            if client.get("/api/robot").json()["joints"]["shoulder_pan"] == 2:
+                break
+            time.sleep(0.01)
+        assert client.get("/api/robot").json()["joints"]["shoulder_pan"] == 2
+        # WebSocket disconnect is a safe stop but the session can still be ended.
+        assert client.post("/api/session/end", json=session).status_code == 200
+
+
+def test_soarm_without_config_stays_not_ready() -> None:
+    settings = cube_settings()
+    settings = CubeSettings(**{**settings.__dict__, "robot_backend": "soarm"})
+    with TestClient(create_app(settings)) as client:
+        response = client.get("/health")
+        assert response.status_code == 200
+        assert response.json()["status"] == "NOT_READY"
+        assert "SOARM_CONFIG_PATH" in response.json()["reason"]

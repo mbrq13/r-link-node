@@ -1,0 +1,9 @@
+# Copy outside the repository or to cloudflare/config.yml (ignored) and replace
+# every placeholder after `cloudflared tunnel create cube-001`.
+tunnel: REPLACE_WITH_TUNNEL_UUID
+credentials-file: /absolute/path/to/REPLACE_WITH_TUNNEL_UUID.json
+
+ingress:
+  - hostname: cube.YOUR_DOMAIN.example
+    service: http://127.0.0.1:8000
+  - service: http_status:404
