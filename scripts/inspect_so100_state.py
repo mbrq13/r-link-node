@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from r_link.backends.lerobot_so100 import _calibration_dir_from_config
+from r_link.backends.lerobot_so100 import _calibration_dir_from_config, _joint_mapping_from_config
 from r_link.config import load_config
 from r_link.ik.dls_mujoco import MujocoDlsIK
 
@@ -79,10 +79,9 @@ def main(argv: list[str] | None = None) -> int:
         )
     )
     app_config = load_config(args.teleop_config)
-    signs = np.asarray(raw.get("joint_signs", [1] * 5), dtype=float)
-    offsets_deg = np.asarray(raw.get("joint_offsets_deg", [0] * 5), dtype=float)
-    if signs.shape != (5,) or offsets_deg.shape != (5,) or np.any(signs == 0):
-        raise SystemExit("joint_signs and joint_offsets_deg must contain five valid values")
+    signs, offsets_deg = _joint_mapping_from_config(
+        raw, real_path, joint_count=len(app_config.robot.arm_joints)
+    )
 
     def map_arm_state(calibrated: dict[str, float]) -> tuple[np.ndarray, float]:
         measured_deg = np.asarray(

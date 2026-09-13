@@ -37,6 +37,34 @@ def _calibration_dir_from_config(raw: dict[str, object], config_path: Path) -> P
     return directory.resolve()
 
 
+def _joint_mapping_from_config(
+    raw: dict[str, object], config_path: Path, *, joint_count: int = 5
+) -> tuple[np.ndarray, np.ndarray]:
+    """Load the physical-to-MJCF joint mapping, optionally from a device profile."""
+
+    source = raw
+    mapping_file = raw.get("mapping_file")
+    if mapping_file is not None:
+        if not isinstance(mapping_file, str) or not mapping_file.strip():
+            raise ValueError("mapping_file must be a non-empty path when provided")
+        path = Path(mapping_file).expanduser()
+        if not path.is_absolute():
+            path = config_path.parent / path
+        path = path.resolve()
+        if not path.is_file():
+            raise FileNotFoundError(f"SO-ARM mapping profile does not exist: {path}")
+        loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if not isinstance(loaded, dict):
+            raise TypeError(f"SO-ARM mapping profile must be a YAML mapping: {path}")
+        source = loaded
+
+    signs = np.asarray(source.get("joint_signs", [1] * joint_count), dtype=float)
+    offsets_deg = np.asarray(source.get("joint_offsets_deg", [0] * joint_count), dtype=float)
+    if signs.shape != (joint_count,) or offsets_deg.shape != (joint_count,) or np.any(signs == 0):
+        raise ValueError(f"joint mapping must contain {joint_count} non-zero signs and offsets")
+    return signs, offsets_deg
+
+
 class LerobotSO100Backend:
     def __init__(
         self,
@@ -63,10 +91,9 @@ class LerobotSO100Backend:
             raise TypeError(f"Real robot configuration must be a YAML mapping: {path}")
         self.app_config = app_config
         self.motor_names = app_config.robot.arm_joints
-        self.signs = np.asarray(raw.get("joint_signs", [1] * 5), dtype=float)
-        self.offsets_deg = np.asarray(raw.get("joint_offsets_deg", [0] * 5), dtype=float)
-        if self.signs.shape != (5,) or self.offsets_deg.shape != (5,) or np.any(self.signs == 0):
-            raise ValueError("real joint_signs/offsets must contain five valid values")
+        self.signs, self.offsets_deg = _joint_mapping_from_config(
+            raw, path, joint_count=len(self.motor_names)
+        )
         self.gripper_closed = float(raw.get("gripper_closed", 0.0))
         self.gripper_open = float(raw.get("gripper_open", 100.0))
         config = SO100FollowerConfig(

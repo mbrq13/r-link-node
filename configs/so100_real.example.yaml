@@ -6,6 +6,8 @@ robot_id: soarm-001
 # Ruta relativa a ESTE archivo. LeRobot guarda/lee <robot_id>.json aquí.
 # No copies este resultado a otro brazo, aunque use los mismos IDs.
 calibration_dir: robots/soarm-001/lerobot
+# Opcional: perfil versionado con la conversión mecánica hacia el MJCF.
+# mapping_file: robots/soarm-001/mujoco_mapping.yaml
 use_degrees: true
 joint_signs: [1, 1, 1, 1, 1]
 joint_offsets_deg: [0, 0, 0, 0, 0]

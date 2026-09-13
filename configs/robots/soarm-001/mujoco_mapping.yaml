@@ -1,0 +1,12 @@
+# Cube #001 — referencia visual SO-ARM físico -> MJCF.
+# Creada con scripts/align_so100_model.py el 2026-09-13. Esta referencia sólo
+# alinea posturas; los límites seguros de teleoperación se validan por separado.
+profile_id: soarm-001-mujoco-visual-v1
+status: visual_alignment_read_only_verified
+joint_names: [shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll]
+joint_signs: [1, 1, 1, 1, 1]
+joint_offsets_deg: [-13.890110, 96.967033, -43.862834, 20.587909, -9.557024]
+reference:
+  observed_calibrated_deg: [1.890110, -96.967033, 107.032967, 67.912088, -82.153846]
+  model_reference_deg: [-12.0, 0.0, 63.170133, 88.499997, -91.710870]
+  source: visual_alignment_snapshot_2026-09-13

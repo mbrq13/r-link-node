@@ -18,6 +18,7 @@ import mujoco
 import numpy as np
 import yaml
 
+from r_link.backends.lerobot_so100 import _joint_mapping_from_config
 from r_link.config import PACKAGE_ROOT, load_config
 
 
@@ -59,9 +60,6 @@ def _load_mapping_inputs(
     raw = yaml.safe_load(real_config_path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
         raise TypeError("real configuration must be a YAML mapping")
-    signs = np.asarray(raw.get("joint_signs", [1] * len(joint_names)), dtype=float)
-    if signs.shape != (len(joint_names),) or np.any(signs == 0):
-        raise ValueError("real configuration has invalid joint_signs")
     return raw, observed_deg
 
 
@@ -89,7 +87,9 @@ def main(argv: list[str] | None = None) -> int:
     app_config = load_config()
     joint_names = app_config.robot.arm_joints
     raw_config, observed_deg = _load_mapping_inputs(snapshot_path, real_config_path, joint_names)
-    signs = np.asarray(raw_config.get("joint_signs", [1] * len(joint_names)), dtype=float)
+    signs, _ = _joint_mapping_from_config(
+        raw_config, real_config_path, joint_count=len(joint_names)
+    )
 
     model = mujoco.MjModel.from_xml_path(str(app_config.robot.scene))
     joint_ranges_deg = np.rad2deg(
