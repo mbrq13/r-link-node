@@ -187,7 +187,16 @@ class LerobotSO100Backend:
             # already bounded and stored, so a small bounded retry is safe;
             # any persistent fault still propagates to the emergency stop.
             self.robot.bus.enable_torque(num_retry=self.torque_enable_retries)
+            torque = self.robot.bus.sync_read(
+                "Torque_Enable", normalize=False, num_retry=self.torque_enable_retries
+            )
+            disabled = [name for name, value in torque.items() if int(value) != 1]
+            if disabled:
+                raise ConnectionError(
+                    "SO-ARM did not confirm torque enabled for " + ", ".join(disabled)
+                )
             self._motion_armed = True
+            log.info("SO-ARM TORQUE CONFIRMED enabled=%s", sorted(torque))
         log.info(
             "SO-ARM ACTION SENT model_deg=%s driver_targets_deg=%s sent=%s",
             np.round(model_deg, 3).tolist(),
