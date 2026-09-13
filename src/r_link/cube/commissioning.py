@@ -1,6 +1,66 @@
 """Temporary, narrow safety envelopes for first-motion commissioning only."""
 
+from dataclasses import dataclass
+
 import numpy as np
+
+
+@dataclass(frozen=True)
+class JointCommandPreview:
+    """Read-only reconstruction of the degrees sent for one joint command.
+
+    ``current_driver_deg`` is LeRobot's calibrated motor reading.  The model
+    values are the MJCF values used by :class:`LerobotSO100Backend`; therefore
+    this is deliberately the same mapping used by the real command path.
+    """
+
+    current_model_deg: np.ndarray
+    target_model_deg: np.ndarray
+    target_driver_deg: np.ndarray
+    driver_delta_deg: np.ndarray
+
+
+def preview_single_joint_command(
+    *,
+    current_driver_deg: np.ndarray,
+    signs: np.ndarray,
+    offsets_deg: np.ndarray,
+    joint_index: int,
+    direction: int,
+    step_deg: float,
+) -> JointCommandPreview:
+    """Reconstruct a finite joint command without accessing the robot bus."""
+
+    current = np.asarray(current_driver_deg, dtype=float)
+    signs = np.asarray(signs, dtype=float)
+    offsets = np.asarray(offsets_deg, dtype=float)
+    if (
+        current.ndim != 1
+        or current.shape != signs.shape
+        or current.shape != offsets.shape
+        or not np.all(np.isfinite(current))
+        or not np.all(np.isfinite(signs))
+        or not np.all(np.isfinite(offsets))
+        or np.any(signs == 0)
+    ):
+        raise ValueError("current positions, signs and offsets must be finite matching vectors")
+    if not 0 <= joint_index < len(current):
+        raise ValueError(f"joint_index must be in 0..{len(current) - 1}")
+    if direction not in {-1, 1}:
+        raise ValueError("direction must be -1 or 1")
+    if not np.isfinite(step_deg) or step_deg <= 0:
+        raise ValueError("step_deg must be finite and > 0")
+
+    model = signs * current + offsets
+    target_model = model.copy()
+    target_model[joint_index] += direction * step_deg
+    target_driver = (target_model - offsets) / signs
+    return JointCommandPreview(
+        current_model_deg=model,
+        target_model_deg=target_model,
+        target_driver_deg=target_driver,
+        driver_delta_deg=target_driver - current,
+    )
 
 
 def build_commissioning_profile(
