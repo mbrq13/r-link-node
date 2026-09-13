@@ -223,6 +223,28 @@ class LerobotSO100Backend:
         # measured tracking rather than inferring physical movement from a
         # successful serial write.
         time.sleep(0.15)
+        actuator_feedback = {
+            register: self.robot.bus.sync_read(
+                register, normalize=False, num_retry=self.torque_enable_retries
+            )
+            for register in (
+                "Torque_Enable",
+                "Goal_Position",
+                "Present_Position",
+                "Present_Current",
+                "Present_Load",
+                "Present_Voltage",
+                "Status",
+                "Moving",
+            )
+        }
+        log.info(
+            "SO-ARM ACTUATOR FEEDBACK shoulder_pan=%s",
+            {
+                register: int(values["shoulder_pan"])
+                for register, values in actuator_feedback.items()
+            },
+        )
         result = self.state()
         log.info("SO-ARM ACTION FEEDBACK model_deg=%s", np.round(np.rad2deg(result.q), 3).tolist())
         return result
