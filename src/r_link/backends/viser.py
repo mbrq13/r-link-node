@@ -36,6 +36,17 @@ class ViserMirror:
             build_collision_scene_graph=False,
         )
         self.robot = ViserUrdf(self.server, urdf, root_node_name="/so100")
+        self._urdf_joint_order = tuple(joint.name for joint in urdf.actuated_joints)
+        expected_joints = {
+            "shoulder_pan",
+            "shoulder_lift",
+            "elbow_flex",
+            "wrist_flex",
+            "wrist_roll",
+            "gripper",
+        }
+        if set(self._urdf_joint_order) != expected_joints:
+            raise ValueError(f"Unexpected SO-ARM URDF joint set: {self._urdf_joint_order}")
         self.target = self.server.scene.add_icosphere(
             "/teleop/target", radius=0.010, color=(255, 55, 40)
         )
@@ -70,7 +81,15 @@ class ViserMirror:
         gripper_q = self._gripper_lower + state.gripper_opening * (
             self._gripper_upper - self._gripper_lower
         )
-        self.robot.update_cfg(np.concatenate((state.q, [gripper_q])))
+        values = dict(
+            zip(
+                ("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"),
+                state.q,
+                strict=True,
+            )
+        )
+        values["gripper"] = gripper_q
+        self.robot.update_cfg(np.asarray([values[name] for name in self._urdf_joint_order]))
         self.target.position = tuple(command.target_position)
         self.target_frame.position = tuple(command.target_position)
         self.target_frame.wxyz = tuple(command.target_orientation_xyzw[[3, 0, 1, 2]])

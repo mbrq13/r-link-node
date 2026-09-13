@@ -113,6 +113,10 @@ def main(argv: list[str] | None = None) -> int:
         build_collision_scene_graph=False,
     )
     robot = ViserUrdf(server, urdf, root_node_name="/soarm-model")
+    urdf_joint_order = tuple(joint.name for joint in urdf.actuated_joints)
+    expected_joints = {*joint_names, app_config.robot.gripper_joint}
+    if set(urdf_joint_order) != expected_joints:
+        raise SystemExit(f"Unexpected SO-ARM URDF joint set: {urdf_joint_order}")
     server.gui.add_markdown(
         "### Alineación visual segura\n"
         "Este panel mueve **solamente el modelo 3D**. No hay conexión serial ni comandos al brazo. "
@@ -152,7 +156,9 @@ def main(argv: list[str] | None = None) -> int:
 
     def update_model() -> None:
         q_deg = np.asarray([float(handle.value) for handle in sliders], dtype=float)
-        robot.update_cfg(np.concatenate((np.deg2rad(q_deg), [np.deg2rad(float(gripper.value))])))
+        values = dict(zip(joint_names, np.deg2rad(q_deg), strict=True))
+        values[app_config.robot.gripper_joint] = np.deg2rad(float(gripper.value))
+        robot.update_cfg(np.asarray([values[name] for name in urdf_joint_order]))
         model_text.value = ", ".join(f"{value:.2f}" for value in q_deg)
 
     for handle in sliders:
