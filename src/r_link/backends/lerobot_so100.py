@@ -178,6 +178,22 @@ class LerobotSO100Backend:
             self.gripper_closed + command.gripper_target * (self.gripper_open - self.gripper_closed)
         )
         sent_action = self.robot.send_action(action)
+        written_goal = self.robot.bus.sync_read(
+            "Goal_Position", normalize=True, num_retry=self.torque_enable_retries
+        )
+        mismatched_goals = {
+            name: (float(sent_action[name]), float(written_goal[name]))
+            for name in sent_action
+            if not np.isclose(float(sent_action[name]), float(written_goal[name]), atol=0.15)
+        }
+        if mismatched_goals:
+            raise ConnectionError(
+                "SO-ARM Goal_Position readback does not match the target: " + repr(mismatched_goals)
+            )
+        log.info(
+            "SO-ARM GOAL CONFIRMED targets=%s",
+            {name: round(float(value), 3) for name, value in written_goal.items()},
+        )
         # A goal is now in every servo before torque can be enabled. This is
         # intentionally after send_action: enabling torque first can execute a
         # stale Goal_Position that was stored by a previous application.
@@ -203,7 +219,13 @@ class LerobotSO100Backend:
             {name: round(value, 3) for name, value in action.items()},
             {name: round(float(value), 3) for name, value in sent_action.items()},
         )
-        return self.state()
+        # Give the position servo a bounded interval to respond, then expose
+        # measured tracking rather than inferring physical movement from a
+        # successful serial write.
+        time.sleep(0.15)
+        result = self.state()
+        log.info("SO-ARM ACTION FEEDBACK model_deg=%s", np.round(np.rad2deg(result.q), 3).tolist())
+        return result
 
     def close(self) -> None:
         self.robot.disconnect()
