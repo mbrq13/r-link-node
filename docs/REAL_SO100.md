@@ -11,11 +11,33 @@ joint de ese SO-100 concreto.
 1. Instala el extra real con `uv sync --extra real --extra dev`.
 2. Asigna los IDs y baudrate de los servos aislados, con la utilidad local que
    invoca el configurador oficial: [Asignación de IDs SO-100](SERVO_IDS_SO100.md).
-3. Configura y calibra el follower con las herramientas oficiales de LeRobot.
-4. Copia `configs/so100_real.example.yaml` a `configs/so100_real.yaml`.
+3. Crea el perfil local: `cp configs/so100_real.example.yaml configs/so100_real.yaml`.
+4. Con los seis IDs verificados, calibra el follower con LeRobot. Para Cube
+   #001 el resultado queda ligado al perfil del brazo, no al cache global:
+
+```bash
+uv run --extra real lerobot-calibrate \
+  --robot.type=so100_follower \
+  --robot.port=/dev/ttyACM0 \
+  --robot.id=soarm-001 \
+  --robot.calibration_dir=configs/robots/soarm-001/lerobot
+```
+
+   El asistente desactiva torque y pide dos posturas manuales. No fuerces un
+   eje contra sus topes y no muevas el brazo mientras escribe el resultado.
+   El archivo generado será `configs/robots/soarm-001/lerobot/soarm-001.json`.
+   Revísalo y confírmalo en Git sólo si identifica este brazo.
 5. Confirma puerto, ID, signos y offsets. Con el robot sin torque, compara cada
    lectura con la postura mostrada por MuJoCo.
 6. Coloca E-stop físico, despeja el workspace y empieza sin objeto.
+
+## Perfil de hardware versionado
+
+`configs/robots/soarm-001/` es la identidad operacional del Cube #001. La
+calibración de LeRobot que se genere bajo `lerobot/` pertenece a ese serial
+logical; los límites seguros de teleoperación siguen viviendo por separado en
+`configs/cube/so100_calibration.yaml`, pues requieren validar topes y
+colisiones en la geometría ya ensamblada. Nunca sustituyas uno por el otro.
 
 ## Desbloqueo deliberado
 

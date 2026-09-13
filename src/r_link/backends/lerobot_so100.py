@@ -18,6 +18,25 @@ from r_link.contracts import JointCommand, RobotState
 from r_link.ik.dls_mujoco import MujocoDlsIK
 
 
+def _calibration_dir_from_config(raw: dict[str, object], config_path: Path) -> Path | None:
+    """Resolve a LeRobot calibration directory relative to the real config.
+
+    A calibration is specific to one assembled arm.  Keeping its location in
+    the real-hardware configuration makes it impossible for the runtime to
+    silently fall back to LeRobot's global cache or to another robot's file.
+    """
+
+    value = raw.get("calibration_dir")
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("calibration_dir must be a non-empty path when provided")
+    directory = Path(value).expanduser()
+    if not directory.is_absolute():
+        directory = config_path.parent / directory
+    return directory.resolve()
+
+
 class LerobotSO100Backend:
     def __init__(
         self,
@@ -40,6 +59,8 @@ class LerobotSO100Backend:
 
         path = Path(real_config_path).expanduser().resolve()
         raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            raise TypeError(f"Real robot configuration must be a YAML mapping: {path}")
         self.app_config = app_config
         self.motor_names = app_config.robot.arm_joints
         self.signs = np.asarray(raw.get("joint_signs", [1] * 5), dtype=float)
@@ -53,6 +74,7 @@ class LerobotSO100Backend:
             id=str(raw.get("robot_id", "so100_follower")),
             use_degrees=bool(raw.get("use_degrees", True)),
             max_relative_target=float(raw.get("max_relative_target", 2.0)),
+            calibration_dir=_calibration_dir_from_config(raw, path),
         )
         self.robot = SO100Follower(config)
         self.robot.connect()

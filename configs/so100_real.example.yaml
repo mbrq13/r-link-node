@@ -1,7 +1,11 @@
 # Copiar como configs/so100_real.yaml y adaptar después de calibrar con LeRobot.
 # El backend exige además --enable-real para poder enviar comandos.
 port: /dev/ttyACM0
-robot_id: so100_follower
+# Identificador de esta unidad física. Debe coincidir con el usado al calibrar.
+robot_id: soarm-001
+# Ruta relativa a ESTE archivo. LeRobot guarda/lee <robot_id>.json aquí.
+# No copies este resultado a otro brazo, aunque use los mismos IDs.
+calibration_dir: robots/soarm-001/lerobot
 use_degrees: true
 joint_signs: [1, 1, 1, 1, 1]
 joint_offsets_deg: [0, 0, 0, 0, 0]
