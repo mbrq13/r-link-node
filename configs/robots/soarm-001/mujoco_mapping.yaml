@@ -1,0 +1,12 @@
+# Cube #001 — referencia visual SO-ARM físico -> MJCF.
+# Alineada en Viser y confirmada de nuevo en el espejo MuJoCo read-only el
+# 2026-09-13. No define límites físicos seguros ni habilita movimiento real.
+profile_id: soarm-001-mujoco-visual-v1
+status: visual_alignment_read_only_verified
+joint_names: [shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll]
+joint_signs: [1, 1, 1, 1, 1]
+joint_offsets_deg: [-1.890110, -2.032967, -18.362834, -1.162091, 82.153846]
+reference:
+  observed_calibrated_deg: [1.890110, -96.967033, 107.032967, 67.912088, -82.153846]
+  model_reference_deg: [0.0, -99.0, 88.670133, 66.749997, 0.0]
+  source: visual_alignment_snapshot_2026-09-13

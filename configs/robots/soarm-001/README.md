@@ -21,6 +21,6 @@ La envolvente segura de R//LINK no se infiere automáticamente de ese JSON:
 debe medirse y revisarse aparte en `configs/cube/so100_calibration.yaml` antes
 de habilitar movimiento real.
 
-Cuando la alineación visual esté validada, `mujoco_mapping.yaml` contendrá la
-conversión de ángulos calibrados de este brazo al cero mecánico del modelo
-MJCF. No equivale a límites físicos seguros ni autoriza movimiento real.
+`mujoco_mapping.yaml` contiene la conversión de ángulos calibrados de este
+brazo al cero mecánico del modelo MJCF. Fue validada por comparación visual
+read-only; no equivale a límites físicos seguros ni autoriza movimiento real.
