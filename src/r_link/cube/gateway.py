@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -10,6 +11,8 @@ from r_link.cube.calibration import CalibrationProfile
 from r_link.cube.models import CubeRobotState
 from r_link.cube.robots import RobotInterface
 from r_link.cube.session import SessionManager
+
+log = logging.getLogger(__name__)
 
 
 class SafetyViolation(RuntimeError):
@@ -103,6 +106,13 @@ class SafetyGateway:
         profile = self.calibration.joint(joint)
         # Teleop deliberately stops at a boundary rather than silently moving past it.
         if not profile.safe_min_deg <= target <= profile.safe_max_deg:
+            log.info(
+                "TELEOP BLOCKED joint=%d target=%.3f safe_range=[%.3f, %.3f]",
+                joint,
+                target,
+                profile.safe_min_deg,
+                profile.safe_max_deg,
+            )
             return state
         return self.move_joint(session_id, token, joint, target, source="teleop")
 
