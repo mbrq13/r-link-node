@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from abc import ABC, abstractmethod
 from pathlib import Path
 from threading import RLock
@@ -14,6 +15,8 @@ from r_link.backends.mujoco import MujocoBackend
 from r_link.config import AppConfig
 from r_link.contracts import JointCommand
 from r_link.cube.models import CommandEvent, CubeRobotState
+
+log = logging.getLogger(__name__)
 
 
 class RobotInterface(ABC):
@@ -253,6 +256,7 @@ class SOARMRobot(RobotInterface):
         self.config = config
         self.real_config_path = None if real_config_path is None else Path(real_config_path)
         self._backend: LerobotSO100Backend | None = None
+        self._last_state: CubeRobotState | None = None
 
     def connect(self) -> None:
         if self.real_config_path is None:
@@ -279,12 +283,14 @@ class SOARMRobot(RobotInterface):
 
     def _state(self) -> CubeRobotState:
         state = self._require_backend().state()
-        return CubeRobotState(
+        cube_state = CubeRobotState(
             joint_names=self.config.robot.arm_joints,
             joint_positions_deg=np.rad2deg(state.q),
             gripper_opening=state.gripper_opening,
             connected=True,
         )
+        self._last_state = cube_state
+        return cube_state
 
     def get_state(self) -> CubeRobotState:
         return self._state()
@@ -319,7 +325,39 @@ class SOARMRobot(RobotInterface):
         return self._state()
 
     def stop(self) -> CubeRobotState:
+        """Drop torque and serial ownership; re-connection requires a node restart.
+
+        A physical emergency cannot safely be implemented by sending another
+        position target, even one equal to a prior observation. LeRobot's
+        disconnect path disables torque before closing the bus.
+        """
+
         backend = self._require_backend()
-        state = backend.state()
-        backend.apply(JointCommand(0.0, state.q, state.gripper_opening))
-        return self._state()
+        try:
+            state = self._state()
+        except Exception:
+            log.warning(
+                "Unable to read SO-ARM state during stop; using cached state", exc_info=True
+            )
+            state = self._last_state or CubeRobotState(
+                joint_names=self.config.robot.arm_joints,
+                joint_positions_deg=np.zeros(len(self.config.robot.arm_joints)),
+                gripper_opening=0.0,
+                connected=False,
+            )
+        try:
+            backend.close()
+        except Exception:
+            # A disconnected/power-cut bus can fail while disabling torque.
+            # Serial ownership must still be released and no retry may be made.
+            log.warning(
+                "SO-ARM torque-disable/disconnect reported an error during stop", exc_info=True
+            )
+        finally:
+            self._backend = None
+        return CubeRobotState(
+            joint_names=state.joint_names,
+            joint_positions_deg=state.joint_positions_deg,
+            gripper_opening=state.gripper_opening,
+            connected=False,
+        )

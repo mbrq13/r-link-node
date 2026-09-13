@@ -35,7 +35,9 @@ development. The public Cube server uses the control path above.
 - Exactly one random-token session may be active. A second request receives an
   authorization error.
 - Browser socket disconnect, session end, code cancellation, global STOP, node
-  shutdown, or watchdog timeout sends `stop()` through `SafetyGateway`.
+  shutdown, or watchdog timeout sends `stop()` through `SafetyGateway`. On a
+  physical SO-ARM this disables torque and releases the serial backend; a node
+  restart and fresh session are required before any reconnection.
 - The browser sends heartbeats every 400 ms. The default timeout is 1.5 seconds.
 - STOP marks the session stopped. The next operator must request a new session,
   which is the explicit software re-arm. It is not a substitute for physical

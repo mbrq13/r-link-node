@@ -12,7 +12,8 @@ from r_link.cube.api import create_app
 from r_link.cube.calibration import CalibrationProfile, JointCalibration
 from r_link.cube.code import ProgramValidationError, RestrictedProgramValidator, SafeCodeRunner
 from r_link.cube.gateway import GatewayConfig, SafetyGateway, SafetyViolation
-from r_link.cube.robots import MockRobot
+from r_link.cube.models import CubeRobotState
+from r_link.cube.robots import MockRobot, SOARMRobot
 from r_link.cube.session import SessionManager
 from r_link.cube.settings import CubeSettings
 from r_link.cube.watchdog import Watchdog
@@ -163,3 +164,30 @@ def test_soarm_without_config_stays_not_ready() -> None:
         assert response.status_code == 200
         assert response.json()["status"] == "NOT_READY"
         assert "SOARM_CONFIG_PATH" in response.json()["reason"]
+
+
+def test_soarm_stop_drops_backend_even_if_the_bus_is_unreadable() -> None:
+    class UnreadableBackend:
+        closed = False
+
+        def state(self):
+            raise RuntimeError("power removed")
+
+        def close(self) -> None:
+            self.closed = True
+
+    robot = SOARMRobot(load_config(), "configs/so100_real.yaml")
+    backend = UnreadableBackend()
+    robot._backend = backend  # type: ignore[assignment]
+    robot._last_state = CubeRobotState(
+        joint_names=robot.config.robot.arm_joints,
+        joint_positions_deg=[1, 2, 3, 4, 5],
+        gripper_opening=0.2,
+        connected=True,
+    )
+
+    state = robot.stop()
+
+    assert backend.closed
+    assert not state.connected
+    assert not robot.is_connected()
