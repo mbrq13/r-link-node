@@ -46,6 +46,14 @@ def parser() -> argparse.ArgumentParser:
         type=Path,
         help="Write this read-only encoder/calibrated-position snapshot for visual alignment.",
     )
+    result.add_argument(
+        "--control-registers",
+        action="store_true",
+        help=(
+            "Also read torque, stored goal, voltage and temperature registers. "
+            "This remains read-only."
+        ),
+    )
     return result
 
 
@@ -112,6 +120,19 @@ def main(argv: list[str] | None = None) -> int:
             )
         print("Model joints (deg):", ", ".join(f"{value:.2f}" for value in np.rad2deg(q_rad)))
         print("Inferred TCP (m):", ", ".join(f"{value:.4f}" for value in tcp[:3]))
+
+        if args.control_registers:
+            torque = bus.sync_read("Torque_Enable", normalize=False, num_retry=2)
+            goal = bus.sync_read("Goal_Position", normalize=False, num_retry=2)
+            voltage = bus.sync_read("Present_Voltage", normalize=False, num_retry=2)
+            temperature = bus.sync_read("Present_Temperature", normalize=False, num_retry=2)
+            print("\nRead-only controller registers (raw encoder units; voltage is tenths of V):")
+            print("motor          torque  goal  present  voltage  temperature")
+            for name in (*app_config.robot.arm_joints, app_config.robot.gripper_joint):
+                print(
+                    f"{name:14s} {int(torque[name]):6d} {int(goal[name]):5d} "
+                    f"{int(encoder[name]):8d} {int(voltage[name]):7d} {int(temperature[name]):12d}"
+                )
 
         if args.write_snapshot is not None:
             snapshot_path = args.write_snapshot.expanduser().resolve()
