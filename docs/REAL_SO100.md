@@ -60,6 +60,29 @@ ventana para soltar el puerto serie:
 uv run --extra real python scripts/inspect_so100_state.py --viewer
 ```
 
+## Alinear el cero mecánico con el modelo
+
+La calibración de LeRobot guarda encoder, rangos y homing; no puede conocer la
+orientación con la que se montó cada hornilla. Para crear una referencia
+explícita, mantén el SO-ARM inmóvil y captura una observación sin escritura:
+
+```bash
+uv run --extra real python scripts/inspect_so100_state.py \
+  --write-snapshot outputs/soarm-001-observation.json
+```
+
+Luego abre el alineador visual:
+
+```bash
+uv run --extra viser python scripts/align_so100_model.py
+```
+
+En `http://127.0.0.1:8081`, mueve los sliders del **modelo** hasta que coincida
+con el brazo real y pulsa **Save mapping candidate**. Se crea un YAML bajo
+`outputs/`; no modifica el robot ni `configs/so100_real.yaml`. Revisa el
+candidate y verifícalo otra vez con la herramienta read-only antes de aplicar
+los offsets al perfil local.
+
 ## Desbloqueo deliberado
 
 En una copia revisada de `teleop_so100.yaml`, cambia:

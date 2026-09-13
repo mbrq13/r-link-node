@@ -9,7 +9,9 @@ It never enables/disables torque, configures motors, or sends a target.
 from __future__ import annotations
 
 import argparse
+import json
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -38,6 +40,11 @@ def parser() -> argparse.ArgumentParser:
         "--viewer",
         action="store_true",
         help="Mirror readings in a MuJoCo window; this still never commands physical motors.",
+    )
+    result.add_argument(
+        "--write-snapshot",
+        type=Path,
+        help="Write this read-only encoder/calibrated-position snapshot for visual alignment.",
     )
     return result
 
@@ -106,6 +113,19 @@ def main(argv: list[str] | None = None) -> int:
             )
         print("Model joints (deg):", ", ".join(f"{value:.2f}" for value in np.rad2deg(q_rad)))
         print("Inferred TCP (m):", ", ".join(f"{value:.4f}" for value in tcp[:3]))
+
+        if args.write_snapshot is not None:
+            snapshot_path = args.write_snapshot.expanduser().resolve()
+            snapshot_path.parent.mkdir(parents=True, exist_ok=True)
+            snapshot = {
+                "schema_version": 1,
+                "robot_id": robot_id,
+                "captured_at_utc": datetime.now(UTC).isoformat(),
+                "encoder": {name: int(value) for name, value in encoder.items()},
+                "calibrated_degrees": {name: float(value) for name, value in calibrated.items()},
+            }
+            snapshot_path.write_text(json.dumps(snapshot, indent=2) + "\n", encoding="utf-8")
+            print(f"Read-only snapshot written: {snapshot_path}")
 
         if args.viewer:
             import mujoco
