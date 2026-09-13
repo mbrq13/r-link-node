@@ -1,5 +1,7 @@
 # R_LINK — teleoperación cartesiana SO-100/SO-101
 
+![R//LINK Cube #001 control plane](docs/assets/control-plane.svg)
+
 ## R//LINK Blueprint Demo Setup
 
 `r-link-cube` (or `scripts/start-cube.sh`) adds a browser control plane without

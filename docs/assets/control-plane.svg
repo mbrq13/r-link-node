@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="250" viewBox="0 0 1000 250" role="img" aria-label="R LINK Cube control plane">
+  <rect width="1000" height="250" fill="#090d12" rx="18"/>
+  <g font-family="Arial, sans-serif" text-anchor="middle">
+    <text x="70" y="45" fill="#59d8c5" font-size="16" font-weight="700">R//LINK CUBE #001</text>
+    <g fill="#111821" stroke="#31505a" stroke-width="2">
+      <rect x="35" y="95" width="145" height="72" rx="10"/><rect x="235" y="95" width="145" height="72" rx="10"/>
+      <rect x="435" y="95" width="145" height="72" rx="10"/><rect x="635" y="95" width="145" height="72" rx="10"/><rect x="835" y="95" width="130" height="72" rx="10"/>
+    </g>
+    <g fill="#edf3f6" font-size="15" font-weight="700"><text x="107" y="128">Web client</text><text x="307" y="128">Session</text><text x="507" y="128">SafetyGateway</text><text x="707" y="128">RobotInterface</text><text x="900" y="128">Cube / SO-ARM</text></g>
+    <g fill="#93a3af" font-size="12"><text x="107" y="149">REST · WebSocket</text><text x="307" y="149">Watchdog · STOP</text><text x="507" y="149">limits · authorization</text><text x="707" y="149">sim · mock · real</text><text x="900" y="149">MuJoCo · Feetech</text></g>
+    <g stroke="#59d8c5" stroke-width="3" fill="none"><path d="M180 131h48"/><path d="M380 131h48"/><path d="M580 131h48"/><path d="M780 131h48"/></g>
+  </g>
+</svg>
