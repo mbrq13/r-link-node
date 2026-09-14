@@ -155,3 +155,4 @@ ID de fábrica y deben configurarse uno a uno.
 - [Estado del arte](docs/STATE_OF_ART.md)
 - [Activos y procedencia](assets/README.md)
 - [Paso al SO-100 real](docs/REAL_SO100.md)
+- [Runbook de despliegue LattePanda](docs/LATTEPANDA_RUNBOOK.md)

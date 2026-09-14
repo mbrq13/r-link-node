@@ -160,7 +160,7 @@ class SafetyGateway:
             -self.config.max_command_delta_deg,
             self.config.max_command_delta_deg,
         )
-        if not np.array_equal(bounded_target, target):
+        if np.any(np.abs(delta) > self.config.max_command_delta_deg):
             log.info(
                 "CARTESIAN HORIZON CLIPPED largest_delta=%.2f limit=%.2f",
                 float(np.max(np.abs(delta))),
