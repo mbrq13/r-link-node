@@ -41,7 +41,10 @@ from r_link.cube.watchdog import Watchdog
 log = logging.getLogger("r_link.cube")
 PACKAGE_ROOT = Path(__file__).resolve().parents[3]
 VISUAL_HOME_STEP_INTERVAL_S = 0.20
-VISUAL_HOME_TOLERANCE_DEG = 1.0
+# The physically aligned visual reference is repeatable within a few degrees
+# under the arm's static load. Requiring encoder-perfect convergence causes a
+# harmless home pose to be commanded forever, especially at elbow_flex.
+VISUAL_HOME_TOLERANCE_DEG = 3.0
 VISUAL_HOME_TIMEOUT_S = 45.0
 
 
