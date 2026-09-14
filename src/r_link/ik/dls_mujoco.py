@@ -77,6 +77,8 @@ class MujocoDlsIK:
         q_current: np.ndarray,
         target_position: np.ndarray,
         target_orientation_xyzw: np.ndarray,
+        *,
+        enforce_orientation: bool,
     ) -> tuple[np.ndarray, int, float, float, float]:
         q = np.clip(np.asarray(q_current, dtype=np.float64), self.lower, self.upper).copy()
         target_position = np.asarray(target_position, dtype=np.float64).reshape(3)
@@ -90,7 +92,9 @@ class MujocoDlsIK:
             orientation_error = quaternion_error_rotvec(target_orientation, orientation)
             position_norm = float(np.linalg.norm(position_error))
             orientation_norm = float(np.linalg.norm(orientation_error))
-            if position_norm < 5e-4 and orientation_norm < np.deg2rad(0.75):
+            if position_norm < 5e-4 and (
+                not enforce_orientation or orientation_norm < np.deg2rad(0.75)
+            ):
                 break
 
             singular_values = np.linalg.svd(jacp, compute_uv=False)
@@ -98,21 +102,25 @@ class MujocoDlsIK:
             singularity = max(0.0, 1.0 - sigma_min / 0.05)
             damping = self.config.ik.damping + (self.config.ik.singularity_damping * singularity)
 
-            # Strict position priority. Orientation only uses motions remaining in
-            # the position task's nullspace; this matters on the 5-DOF arm.
+            # Strict position priority. A 5-DOF SO-100 cannot in general
+            # satisfy arbitrary XYZ+orientation targets. During Cartesian
+            # translation, orientation is intentionally free; it is imposed
+            # only while the operator requests roll/pitch/yaw.
             position_inverse = self._damped_inverse(jacp, damping)
             delta_position = position_inverse @ (self.config.ik.position_weight * position_error)
-            # Use an undamped projector here. A damped projector leaks the
-            # secondary orientation task back into XYZ and can make a perfectly
-            # reachable position look infeasible near singular configurations.
-            position_pseudoinverse = np.linalg.pinv(jacp, rcond=1e-4)
-            nullspace = np.eye(len(q)) - position_pseudoinverse @ jacp
-            orientation_jacobian = jacr @ nullspace
-            orientation_inverse = np.linalg.pinv(orientation_jacobian, rcond=1e-4)
-            orientation_residual = orientation_error - jacr @ delta_position
-            delta = delta_position + self.config.ik.orientation_weight * (
-                nullspace @ orientation_inverse @ orientation_residual
-            )
+            delta = delta_position
+            if enforce_orientation:
+                # Use an undamped projector here. A damped projector leaks the
+                # secondary orientation task back into XYZ and can make a
+                # perfectly reachable position look infeasible near singularities.
+                position_pseudoinverse = np.linalg.pinv(jacp, rcond=1e-4)
+                nullspace = np.eye(len(q)) - position_pseudoinverse @ jacp
+                orientation_jacobian = jacr @ nullspace
+                orientation_inverse = np.linalg.pinv(orientation_jacobian, rcond=1e-4)
+                orientation_residual = orientation_error - jacr @ delta_position
+                delta = delta_position + self.config.ik.orientation_weight * (
+                    nullspace @ orientation_inverse @ orientation_residual
+                )
 
             delta_norm = float(np.linalg.norm(delta))
             if delta_norm > 0.16:
@@ -134,16 +142,22 @@ class MujocoDlsIK:
         q_current: np.ndarray,
         target_position: np.ndarray,
         target_orientation_xyzw: np.ndarray,
+        *,
+        enforce_orientation: bool = True,
     ) -> TargetAssessment:
         q, iterations, _, position_error, orientation_error = self._solve_unbounded(
-            q_current, target_position, target_orientation_xyzw
+            q_current,
+            target_position,
+            target_orientation_xyzw,
+            enforce_orientation=enforce_orientation,
         )
         return TargetAssessment(
             q_solution=q,
             position_error_m=position_error,
             orientation_error_rad=orientation_error,
             position_reachable=(position_error <= self.config.ik.reachability_position_tolerance_m),
-            orientation_reachable=(
+            orientation_reachable=(not enforce_orientation)
+            or (
                 orientation_error
                 <= np.deg2rad(self.config.ik.reachability_orientation_tolerance_deg)
             ),
@@ -156,13 +170,20 @@ class MujocoDlsIK:
         target_position: np.ndarray,
         target_orientation_xyzw: np.ndarray,
         dt_s: float,
+        *,
+        enforce_orientation: bool = True,
     ) -> IKResult:
         current = np.asarray(q_current, dtype=np.float64).copy()
         target = np.asarray(target_position, dtype=np.float64).reshape(3)
         orientation_target = normalize_quaternion(target_orientation_xyzw)
         if not np.all(np.isfinite(target)):
             raise ValueError("IK target must be finite")
-        q, iterations, sigma_min, _, _ = self._solve_unbounded(current, target, orientation_target)
+        q, iterations, sigma_min, _, _ = self._solve_unbounded(
+            current,
+            target,
+            orientation_target,
+            enforce_orientation=enforce_orientation,
+        )
 
         dt_s = max(float(dt_s), 1e-6)
         max_velocity = self.velocity_limits * self.config.ik.joint_speed_fraction_of_urdf_limit

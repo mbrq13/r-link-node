@@ -229,7 +229,10 @@ def teleop_main(argv: list[str] | None = None) -> int:
                 # simulation rate.  Use elapsed wall time for joint velocity
                 # and acceleration limiting so a slow bus does not reduce
                 # every physical command to an imperceptible micro-step.
-                control_dt_s = min(max(frame_started - previous_control_s, 1e-3), 0.1)
+                if args.backend == "real":
+                    control_dt_s = min(max(frame_started - previous_control_s, 1e-3), 0.1)
+                else:
+                    control_dt_s = 1.0 / config.control_rate_hz
                 previous_control_s = frame_started
                 if viewer is not None and not viewer.is_running():
                     break
@@ -251,6 +254,7 @@ def teleop_main(argv: list[str] | None = None) -> int:
                 rejected_orientation = False
                 tracking_position = False
                 tracking_orientation = False
+                orientation_requested = np.linalg.norm(command.delta_rotation_rad) > 1e-12
                 if command.armed and not command.emergency_stop:
                     if np.linalg.norm(command.delta_position) > 1e-12:
                         tracking_position = (
@@ -265,11 +269,12 @@ def teleop_main(argv: list[str] | None = None) -> int:
                                 state.q,
                                 command.target_position,
                                 command.target_orientation_xyzw,
+                                enforce_orientation=False,
                             )
                             if not assessment.position_reachable:
                                 command = controller.reject(command, position=True)
                                 rejected_position = True
-                    if np.linalg.norm(command.delta_rotation_rad) > 1e-12:
+                    if orientation_requested:
                         tracking_orientation = np.linalg.norm(
                             quaternion_error_rotvec(
                                 command.target_orientation_xyzw,
@@ -284,6 +289,7 @@ def teleop_main(argv: list[str] | None = None) -> int:
                                 state.q,
                                 command.target_position,
                                 command.target_orientation_xyzw,
+                                enforce_orientation=True,
                             )
                             if not assessment.orientation_reachable:
                                 command = controller.reject(command, orientation=True)
@@ -294,6 +300,7 @@ def teleop_main(argv: list[str] | None = None) -> int:
                         command.target_position,
                         command.target_orientation_xyzw,
                         control_dt_s,
+                        enforce_orientation=orientation_requested,
                     )
                     joint_command = JointCommand(
                         timestamp_s=time.monotonic(),
