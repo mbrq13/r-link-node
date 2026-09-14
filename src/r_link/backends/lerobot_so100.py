@@ -21,6 +21,53 @@ from r_link.ik.dls_mujoco import MujocoDlsIK
 log = logging.getLogger(__name__)
 
 
+def configure_so100_position_controllers(bus: object, motor_names: list[str], retries: int) -> None:
+    """Apply LeRobot's STS3215 position-controller settings while disarmed.
+
+    ``SO100Follower.configure`` performs these writes inside a context manager
+    that *re-enables torque on exit*.  That is unsafe for a remotely operated
+    arm because a servo may still hold a target written by an earlier process.
+    This equivalent routine deliberately never enables torque.  Its caller
+    must first disable torque, configure every motor, seed fresh goals, and
+    only then enable torque after a bounded command has been verified.
+    """
+
+    for name in motor_names:
+        bus.write("Return_Delay_Time", name, 0, normalize=False, num_retry=retries)
+        bus.write("Maximum_Acceleration", name, 254, normalize=False, num_retry=retries)
+        bus.write("Acceleration", name, 254, normalize=False, num_retry=retries)
+        phase = int(bus.read("Phase", name, normalize=False, num_retry=retries))
+        # STS3215 angle feedback must use the unsigned [0, 4095] mode.
+        if phase & 0x10:
+            bus.write("Phase", name, phase & ~0x10, normalize=False, num_retry=retries)
+        bus.write("Operating_Mode", name, 0, normalize=False, num_retry=retries)
+        bus.write("P_Coefficient", name, 16, normalize=False, num_retry=retries)
+        bus.write("I_Coefficient", name, 0, normalize=False, num_retry=retries)
+        bus.write("D_Coefficient", name, 32, normalize=False, num_retry=retries)
+
+    # This matches LeRobot's SO-100 configuration and avoids overdriving the
+    # gripper at its mechanical stops.
+    if "gripper" in motor_names:
+        bus.write("Max_Torque_Limit", "gripper", 500, normalize=False, num_retry=retries)
+        bus.write("Protection_Current", "gripper", 250, normalize=False, num_retry=retries)
+        bus.write("Overload_Torque", "gripper", 25, normalize=False, num_retry=retries)
+
+
+def goal_readback_mismatches(
+    sent_action: dict[str, float], written_goal: dict[str, float]
+) -> dict[str, tuple[float, float]]:
+    """Compare LeRobot feature-key goals with MotorBus register readback."""
+
+    sent_goal = {
+        feature.removesuffix(".pos"): float(value) for feature, value in sent_action.items()
+    }
+    return {
+        name: (sent_value, float(written_goal[name]))
+        for name, sent_value in sent_goal.items()
+        if not np.isclose(sent_value, float(written_goal[name]), atol=0.15)
+    }
+
+
 def _calibration_dir_from_config(raw: dict[str, object], config_path: Path) -> Path | None:
     """Resolve a LeRobot calibration directory relative to the real config.
 
@@ -115,6 +162,7 @@ class LerobotSO100Backend:
         self._previous_q: np.ndarray | None = None
         self._previous_time: float | None = None
         self._motion_armed = False
+        self._controllers_initialized = False
 
     def _connect_disarmed(self) -> None:
         """Open and validate the bus without changing motor controller state.
@@ -141,7 +189,40 @@ class LerobotSO100Backend:
             if bus.is_connected:
                 bus.disconnect(disable_torque=False)
             raise
-        log.info("SO-ARM bus connected disarmed; torque/controller configuration was not changed")
+        log.info(
+            "SO-ARM bus connected disarmed; controller initialization is deferred until a fresh goal exists"
+        )
+
+    def _initialize_controllers_disarmed(self) -> None:
+        """Configure controllers and erase stale targets without moving the arm."""
+
+        if self._controllers_initialized:
+            return
+        bus = self.robot.bus
+        names = [*self.motor_names, self.app_config.robot.gripper_joint]
+        # Torque is explicitly off before every persistent/controller write.
+        # A following goal seed uses *fresh* encoder values, so re-enabling
+        # torque cannot execute the target left by an older program.
+        bus.disable_torque(num_retry=self.torque_enable_retries)
+        configure_so100_position_controllers(bus, names, self.torque_enable_retries)
+        present = bus.sync_read(
+            "Present_Position", normalize=False, num_retry=self.torque_enable_retries
+        )
+        bus.sync_write(
+            "Goal_Position", present, normalize=False, num_retry=self.torque_enable_retries
+        )
+        seeded = bus.sync_read(
+            "Goal_Position", normalize=False, num_retry=self.torque_enable_retries
+        )
+        mismatch = {
+            name: (int(present[name]), int(seeded[name]))
+            for name in names
+            if int(present[name]) != int(seeded[name])
+        }
+        if mismatch:
+            raise ConnectionError("SO-ARM could not seed fresh goals: " + repr(mismatch))
+        self._controllers_initialized = True
+        log.info("SO-ARM CONTROLLERS INITIALIZED disarmed; fresh goals seeded=%s", seeded)
 
     def _observation(self) -> dict[str, float]:
         return self.robot.get_observation()
@@ -171,6 +252,7 @@ class LerobotSO100Backend:
         )
 
     def apply(self, command: JointCommand) -> RobotState:
+        self._initialize_controllers_disarmed()
         model_deg = np.rad2deg(command.q_target)
         robot_deg = (model_deg - self.offsets_deg) / self.signs
         action = {f"{name}.pos": float(value) for name, value in zip(self.motor_names, robot_deg)}
@@ -181,11 +263,10 @@ class LerobotSO100Backend:
         written_goal = self.robot.bus.sync_read(
             "Goal_Position", normalize=True, num_retry=self.torque_enable_retries
         )
-        mismatched_goals = {
-            name: (float(sent_action[name]), float(written_goal[name]))
-            for name in sent_action
-            if not np.isclose(float(sent_action[name]), float(written_goal[name]), atol=0.15)
-        }
+        # LeRobot returns action feature names (``shoulder_pan.pos``), while
+        # the MotorBus reads register values by bare motor name
+        # (``shoulder_pan``).  Compare their common representation.
+        mismatched_goals = goal_readback_mismatches(sent_action, written_goal)
         if mismatched_goals:
             raise ConnectionError(
                 "SO-ARM Goal_Position readback does not match the target: " + repr(mismatched_goals)

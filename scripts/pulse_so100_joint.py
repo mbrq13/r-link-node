@@ -16,7 +16,10 @@ from typing import Any
 
 import yaml
 
-from r_link.backends.lerobot_so100 import _calibration_dir_from_config
+from r_link.backends.lerobot_so100 import (
+    _calibration_dir_from_config,
+    configure_so100_position_controllers,
+)
 from r_link.config import load_config
 
 
@@ -91,6 +94,11 @@ def main(argv: list[str] | None = None) -> int:
         bus.connect()
         if not robot.is_calibrated:
             raise RuntimeError("motor calibration does not match the local calibration file")
+        # Mirror the normal backend's safe commissioning sequence for just
+        # this actuator.  The controller is configured while torque is off;
+        # its fresh target is still written before torque can be enabled.
+        bus.disable_torque(name, num_retry=2)
+        configure_so100_position_controllers(bus, [name], retries=2)
         initial_deg = float(bus.read("Present_Position", name, num_retry=2))
         initial_raw = int(bus.read("Present_Position", name, normalize=False, num_retry=2))
         calibration = bus.calibration[name]
