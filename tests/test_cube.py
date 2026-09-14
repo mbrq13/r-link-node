@@ -292,6 +292,36 @@ def test_cartesian_web_reuses_desktop_target_across_steps() -> None:
     assert np.allclose(second.requested_position_m - first.requested_position_m, [0.004, 0, 0])
 
 
+def test_cartesian_web_rebases_on_measured_tcp_when_axis_changes() -> None:
+    config = load_config()
+    robot = MockRobot(config.robot.arm_joints)
+    robot.connect()
+    sessions = SessionManager()
+    session = sessions.start()
+    gateway = SafetyGateway(robot, None, sessions, lambda: True, GatewayConfig(2, 5))
+    teleop = CartesianWebTeleop(gateway, config, step_m=0.004)
+
+    teleop.step(session.session_id, session.token, [1, 0, 0])
+    # Simulate an actuator that has not yet reached the prior X goal.
+    robot.positions.fill(0.0)
+    measured_before = teleop.ik.forward_position(np.deg2rad(robot.positions))
+    changed_axis = teleop.step(session.session_id, session.token, [0, 1, 0])
+
+    assert np.allclose(
+        changed_axis.requested_position_m,
+        measured_before + np.array([0.0, 0.004, 0.0]),
+    )
+    assert np.allclose(
+        changed_axis.achieved_position_m,
+        teleop.ik.forward_position(np.deg2rad(changed_axis.state.joint_positions_deg)),
+    )
+    assert changed_axis.as_dict()["tracking_error_mm"] == pytest.approx(
+        1000 * np.linalg.norm(
+            changed_axis.requested_position_m - changed_axis.achieved_position_m
+        )
+    )
+
+
 def test_cartesian_horizon_clips_instead_of_rejecting_a_valid_ik_prefix() -> None:
     _, _, gateway, session_id, token = ready_gateway()
     state = gateway.move_joint_targets(

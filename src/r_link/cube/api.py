@@ -557,10 +557,17 @@ async def _handle_ws_message(
                 )
             result = runtime.cartesian_teleop.step(session_id, token, message.get("direction"))
             log.info(
-                "CARTESIAN WEB STEP session=%s requested_m=%s ik_error_mm=%.2f",
+                "CARTESIAN WEB STEP session=%s requested_m=%s measured_m=%s "
+                "ik_error_mm=%.2f tracking_error_mm=%.2f",
                 session_id,
                 np.array2string(result.requested_position_m, precision=4),
+                np.array2string(result.achieved_position_m, precision=4),
                 result.ik_error_m * 1000,
+                float(
+                    np.linalg.norm(
+                        result.requested_position_m - result.achieved_position_m
+                    ) * 1000
+                ),
             )
             return {"type": "robot_state", "state": result.state.as_dict(), "teleop": result.as_dict()}
         if kind == "gripper_step":

@@ -50,6 +50,9 @@ class CartesianStepResult:
             "requested_position_m": [float(value) for value in self.requested_position_m],
             "achieved_position_m": [float(value) for value in self.achieved_position_m],
             "ik_error_mm": self.ik_error_m * 1000.0,
+            "tracking_error_mm": float(
+                np.linalg.norm(self.requested_position_m - self.achieved_position_m) * 1000.0
+            ),
         }
 
 
@@ -75,12 +78,14 @@ class CartesianWebTeleop:
         self.ik = MujocoDlsIK(config)
         self._controllers: dict[str, CartesianController] = {}
         self._previous_command_at_s: dict[str, float] = {}
+        self._previous_direction: dict[str, str] = {}
 
     def release_session(self, session_id: str) -> None:
         """Forget a target when ownership ends; reconnects retain it until then."""
 
         self._controllers.pop(session_id, None)
         self._previous_command_at_s.pop(session_id, None)
+        self._previous_direction.pop(session_id, None)
 
     def _measured_state(self) -> tuple[CubeRobotState, RobotState]:
         cube_state = self.gateway.state()
@@ -126,6 +131,12 @@ class CartesianWebTeleop:
         key = self._key_for_direction(direction)
         _, measured = self._measured_state()
         controller = self._controller(session_id, measured)
+        # A held axis may leave the real arm behind its commanded TCP.  On a
+        # change of axis, start from the measured TCP instead of carrying that
+        # old X/Z debt into a new Y command (or vice versa).
+        previous_direction = self._previous_direction.get(session_id)
+        if previous_direction is not None and previous_direction != key:
+            controller.initialize(measured)
         command = controller.consume([key], measured)
         requested = command.target_position.copy()
         assessment = self.ik.assess_target(
@@ -161,9 +172,12 @@ class CartesianWebTeleop:
         next_state = self.gateway.move_joint_targets(
             session_id, token, target_deg, source="cartesian-web"
         )
+        self._previous_direction[session_id] = key
         return CartesianStepResult(
             state=next_state,
             requested_position_m=requested,
-            achieved_position_m=self.ik.forward_position(assessment.q_solution),
+            achieved_position_m=self.ik.forward_position(
+                np.deg2rad(next_state.joint_positions_deg)
+            ),
             ik_error_m=assessment.position_error_m,
         )
