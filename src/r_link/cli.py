@@ -344,6 +344,34 @@ def teleop_main(argv: list[str] | None = None) -> int:
                     state = backend.state()
                 else:
                     state = backend.apply(joint_command)
+                physical_tracking_m = float(
+                    np.linalg.norm(command.target_position - state.tcp_pose7[:3])
+                )
+                physical_tracking_orientation = float(
+                    np.linalg.norm(
+                        quaternion_error_rotvec(
+                            command.target_orientation_xyzw,
+                            state.tcp_pose7[3:7],
+                        )
+                    )
+                )
+                active_tracking_labels = []
+                if command.armed and physical_tracking_m > config.safety.max_tracking_error_m:
+                    active_tracking_labels.append("TRACK-POS")
+                if (
+                    command.armed
+                    and orientation_requested
+                    and physical_tracking_orientation
+                    > np.deg2rad(config.safety.max_orientation_tracking_error_deg)
+                ):
+                    active_tracking_labels.append("TRACK-ORI")
+                if active_tracking_labels:
+                    # The target remains frozen until the physical arm catches
+                    # up.  Keep the reason visible instead of clearing it 250
+                    # ms after the rejected key press.
+                    last_limit = "+".join(active_tracking_labels)
+                elif not (rejected_position or rejected_orientation):
+                    last_limit = ""
                 recorder.append(
                     state,
                     command,
@@ -365,8 +393,6 @@ def teleop_main(argv: list[str] | None = None) -> int:
                     viewer.sync()
 
                 now = time.monotonic()
-                if now >= rejected_until:
-                    last_limit = ""
                 if now >= next_status:
                     mode = (
                         "E-STOP"
@@ -376,7 +402,8 @@ def teleop_main(argv: list[str] | None = None) -> int:
                     print(
                         f"frame={frame:05d} {mode:<6} "
                         f"target={np.array2string(command.target_position, precision=3)} "
-                        f"error={ik_result.error_m * 1000:5.1f}mm "
+                        f"ik={ik_result.error_m * 1000:4.1f}mm "
+                        f"track={physical_tracking_m * 1000:4.1f}mm "
                         f"ori={np.rad2deg(ik_result.orientation_error_rad):4.1f}deg "
                         f"limit={last_limit or '-':<7} "
                         f"gripper={command.gripper_target:.2f}"
