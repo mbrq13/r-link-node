@@ -153,7 +153,21 @@ def test_api_session_websocket_stop_and_static_frontend() -> None:
                 break
             time.sleep(0.01)
         assert client.get("/api/robot").json()["joints"]["shoulder_pan"] == 2
-        # WebSocket disconnect is a safe stop but the session can still be ended.
+        # A finite-command socket may reconnect during the watchdog window;
+        # session teardown remains explicit through the authenticated endpoint.
+        assert client.post("/api/session/end", json=session).status_code == 200
+
+
+def test_websocket_can_reconnect_within_the_same_active_session() -> None:
+    with TestClient(create_app(cube_settings())) as client:
+        session = client.post("/api/session/start").json()
+        url = f"/ws/session/{session['session_id']}?token={session['token']}"
+        with client.websocket_connect(url) as socket:
+            assert socket.receive_json()["type"] == "connected"
+        with client.websocket_connect(url) as socket:
+            assert socket.receive_json()["type"] == "connected"
+            socket.send_json({"type": "heartbeat"})
+            assert socket.receive_json()["type"] == "heartbeat"
         assert client.post("/api/session/end", json=session).status_code == 200
 
 

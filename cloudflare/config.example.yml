@@ -6,4 +6,7 @@ credentials-file: /absolute/path/to/REPLACE_WITH_TUNNEL_UUID.json
 ingress:
   - hostname: cube.YOUR_DOMAIN.example
     service: http://127.0.0.1:8000
+  # Optional, independent observation stream. Keep it behind Access too.
+  - hostname: camera.YOUR_DOMAIN.example
+    service: http://127.0.0.1:8081
   - service: http_status:404

@@ -479,9 +479,15 @@ def create_app(settings: CubeSettings | None = None) -> FastAPI:
                 response = await _handle_ws_message(runtime, session_id, token, message)
                 await websocket.send_json(response)
         except WebSocketDisconnect:
-            if runtime.teleop is not None:
-                with contextlib.suppress(Exception):
-                    runtime.teleop.release_session(session_id, token)
+            # Browser navigation replaces a WebSocket before it opens the new
+            # one. Cartesian and joint messages in this API are finite (there
+            # is no latched velocity), so an immediate torque drop here makes
+            # a normal refresh indistinguishable from an unsafe disappearance.
+            # Keep the single-owner session alive for the watchdog window; a
+            # reconnect with the same in-memory token refreshes its heartbeat.
+            # If it does not reconnect, the independent watchdog performs the
+            # emergency stop and invalidates the session.
+            pass
         finally:
             runtime.sockets.get(session_id, set()).discard(websocket)
 
