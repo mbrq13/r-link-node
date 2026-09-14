@@ -461,9 +461,14 @@ def create_app(settings: CubeSettings | None = None) -> FastAPI:
 
     @app.websocket("/ws/session/{session_id}")
     async def session_websocket(websocket: WebSocket, session_id: str, token: str) -> None:
-        try:
-            runtime.sessions.authenticate(session_id, token)
-        except SessionError:
+        origin = websocket.headers.get("origin")
+        if origin not in runtime.settings.allowed_origins:
+            log.warning("WS REJECT reason=invalid_origin session=%s origin=%r", session_id, origin)
+            await websocket.close(code=4403)
+            return
+        reason = runtime.sessions.authentication_failure_reason(session_id, token)
+        if reason is not None:
+            log.warning("WS REJECT reason=%s session=%s origin=%r", reason, session_id, origin)
             await websocket.close(code=4403)
             return
         await websocket.accept()

@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from r_link.config import DEFAULT_CONFIG_PATH, load_config
 from r_link.cube.api import create_app
@@ -19,6 +20,9 @@ from r_link.cube.session import SessionManager
 from r_link.cube.settings import CubeSettings
 from r_link.cube.teleop import CartesianWebTeleop
 from r_link.cube.watchdog import Watchdog
+
+WS_ORIGIN = {"origin": "http://localhost:3000"}
+PRODUCTION_WS_ORIGIN = {"origin": "https://lab.r-link.site"}
 
 
 def profile() -> CalibrationProfile:
@@ -135,7 +139,7 @@ def test_api_session_websocket_stop_and_static_frontend() -> None:
         response = client.post("/api/session/start")
         assert response.status_code == 403
         with client.websocket_connect(
-            f"/ws/session/{session['session_id']}?token={session['token']}"
+            f"/ws/session/{session['session_id']}?token={session['token']}", headers=WS_ORIGIN
         ) as socket:
             assert socket.receive_json()["type"] == "connected"
             socket.send_json({"type": "teleop_keydown", "joint": 1, "direction": 1})
@@ -163,9 +167,9 @@ def test_websocket_can_reconnect_within_the_same_active_session() -> None:
     with TestClient(create_app(cube_settings())) as client:
         session = client.post("/api/session/start").json()
         url = f"/ws/session/{session['session_id']}?token={session['token']}"
-        with client.websocket_connect(url) as socket:
+        with client.websocket_connect(url, headers=WS_ORIGIN) as socket:
             assert socket.receive_json()["type"] == "connected"
-        with client.websocket_connect(url) as socket:
+        with client.websocket_connect(url, headers=WS_ORIGIN) as socket:
             assert socket.receive_json()["type"] == "connected"
             socket.send_json({"type": "heartbeat"})
             assert socket.receive_json()["type"] == "heartbeat"
@@ -177,7 +181,7 @@ def test_cartesian_web_step_uses_ik_and_returns_feedback() -> None:
     with TestClient(create_app(settings)) as client:
         session = client.post("/api/session/start").json()
         with client.websocket_connect(
-            f"/ws/session/{session['session_id']}?token={session['token']}"
+            f"/ws/session/{session['session_id']}?token={session['token']}", headers=WS_ORIGIN
         ) as socket:
             assert socket.receive_json()["type"] == "connected"
             socket.send_json({"type": "cartesian_step", "direction": [1, 0, 0]})
@@ -191,6 +195,84 @@ def test_cartesian_web_step_uses_ik_and_returns_feedback() -> None:
                 "wrist_flex": 0.0,
                 "wrist_roll": 0.0,
             }
+
+
+def test_websocket_rejects_bad_origin_and_logs_reason(caplog: pytest.LogCaptureFixture) -> None:
+    with TestClient(create_app(cube_settings())) as client:
+        session = client.post("/api/session/start").json()
+        url = f"/ws/session/{session['session_id']}?token={session['token']}"
+        with (
+            pytest.raises(WebSocketDisconnect) as rejection,
+            client.websocket_connect(url, headers={"origin": "https://untrusted.example"}),
+        ):
+            pass
+        assert rejection.value.code == 4403
+    assert "WS REJECT reason=invalid_origin" in caplog.text
+
+
+def test_websocket_rejections_log_authentication_reason(caplog: pytest.LogCaptureFixture) -> None:
+    with TestClient(create_app(cube_settings())) as client:
+        session = client.post("/api/session/start").json()
+
+        def reject(session_id: str, token: str) -> None:
+            with (
+                pytest.raises(WebSocketDisconnect) as rejection,
+                client.websocket_connect(
+                    f"/ws/session/{session_id}?token={token}", headers=WS_ORIGIN
+                ),
+            ):
+                pass
+            assert rejection.value.code == 4403
+
+        reject("unknown-session", session["token"])
+        reject(session["session_id"], "wrong-token")
+        assert client.post("/api/session/end", json=session).status_code == 200
+        reject(session["session_id"], session["token"])
+
+    assert "WS REJECT reason=unknown_session" in caplog.text
+    assert "WS REJECT reason=invalid_token" in caplog.text
+    assert "WS REJECT reason=inactive_session" in caplog.text
+    assert session["token"] not in caplog.text
+
+
+def test_session_authentication_reasons_do_not_include_tokens() -> None:
+    sessions = SessionManager()
+    session = sessions.start()
+    assert sessions.authentication_failure_reason(session.session_id, session.token) is None
+    assert sessions.authentication_failure_reason("other-session", session.token) == "unknown_session"
+    assert sessions.authentication_failure_reason(session.session_id, "wrong-token") == "invalid_token"
+    sessions.force_stop()
+    assert sessions.authentication_failure_reason(session.session_id, session.token) == "inactive_session"
+
+
+def test_production_websocket_session_lifecycle_uses_fresh_start_credentials() -> None:
+    """Regression: POST credentials, not a restored browser session, own the WS."""
+
+    settings = CubeSettings(
+        **{
+            **cube_settings().__dict__,
+            "allowed_origins": ("https://lab.r-link.site", "https://r-link.site"),
+            "cartesian_teleop_enabled": True,
+        }
+    )
+    with TestClient(create_app(settings)) as client:
+        # This response is the only source for both path credentials below.
+        started = client.post("/api/session/start")
+        assert started.status_code == 200
+        session = started.json()
+        url = f"/ws/session/{session['session_id']}?token={session['token']}"
+
+        with client.websocket_connect(url, headers=PRODUCTION_WS_ORIGIN) as socket:
+            assert socket.receive_json()["type"] == "connected"
+            socket.send_json({"type": "heartbeat"})
+            assert socket.receive_json()["type"] == "heartbeat"
+            socket.send_json({"type": "cartesian_step", "direction": [1, 0, 0]})
+            response = socket.receive_json()
+            assert response["type"] == "robot_state"
+            assert response["teleop"]["ik_error_mm"] < 2.5
+
+        # The browser disconnect is followed by explicit authenticated teardown.
+        assert client.post("/api/session/end", json=session).status_code == 200
 
 
 def test_cartesian_web_reuses_desktop_target_across_steps() -> None:

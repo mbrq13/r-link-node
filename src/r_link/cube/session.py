@@ -52,13 +52,19 @@ class SessionManager:
         self._state = SessionState.ACTIVE
         return session
 
+    def authentication_failure_reason(self, session_id: str, token: str) -> str | None:
+        """Return a log-safe reason without ever exposing the supplied token."""
+
+        if self._state is not SessionState.ACTIVE or self._current is None:
+            return "inactive_session"
+        if not secrets.compare_digest(self._current.session_id, session_id):
+            return "unknown_session"
+        if not secrets.compare_digest(self._current.token, token):
+            return "invalid_token"
+        return None
+
     def authenticate(self, session_id: str, token: str) -> None:
-        if (
-            self._state is not SessionState.ACTIVE
-            or self._current is None
-            or not secrets.compare_digest(self._current.session_id, session_id)
-            or not secrets.compare_digest(self._current.token, token)
-        ):
+        if self.authentication_failure_reason(session_id, token) is not None:
             raise SessionError("session is not active or credentials are invalid")
 
     def end(self, session_id: str, token: str, *, stopped: bool = False) -> None:
