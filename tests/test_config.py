@@ -27,3 +27,10 @@ def test_real_teleop_profile_has_an_effective_first_command_step() -> None:
     )
     assert config.safety.real_backend_enabled
     assert np.all(first_step_rad >= np.deg2rad(1.5))
+
+
+def test_physical_debug_profile_disables_only_software_governors() -> None:
+    config = load_config(Path("configs/teleop_so100_physical_debug.yaml"))
+    assert config.safety.real_backend_enabled
+    assert config.safety.max_tracking_error_m == 10.0
+    assert config.ik.joint_speed_fraction_of_urdf_limit == 100.0
