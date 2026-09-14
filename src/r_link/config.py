@@ -67,6 +67,7 @@ class RobotConfig:
     joint_acceleration_limits_rad_s2: np.ndarray
     gripper_joint: str
     home_q_rad: np.ndarray
+    visual_home_q_rad: np.ndarray
     home_gripper_fraction: float
 
 
@@ -108,6 +109,7 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> AppConfig:
     if not scene.is_absolute():
         scene = PACKAGE_ROOT / scene
     home_q = np.asarray(robot_raw["home_q_rad"], dtype=np.float64)
+    visual_home_q = np.asarray(robot_raw.get("visual_home_q_rad", home_q), dtype=np.float64)
     velocity_limits = np.asarray(robot_raw["joint_velocity_limits_rad_s"], dtype=np.float64)
     acceleration_limits = np.asarray(
         robot_raw["joint_acceleration_limits_rad_s2"], dtype=np.float64
@@ -115,6 +117,8 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> AppConfig:
     arm_joints = tuple(str(name) for name in robot_raw["arm_joints"])
     if home_q.shape != (len(arm_joints),):
         raise ValueError("robot.home_q_rad must have one value per arm joint")
+    if visual_home_q.shape != home_q.shape or not np.all(np.isfinite(visual_home_q)):
+        raise ValueError("robot.visual_home_q_rad must have one finite value per arm joint")
     if velocity_limits.shape != home_q.shape or np.any(velocity_limits <= 0):
         raise ValueError("robot.joint_velocity_limits_rad_s must be positive per arm joint")
     if acceleration_limits.shape != home_q.shape or np.any(acceleration_limits <= 0):
@@ -160,6 +164,7 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> AppConfig:
             joint_acceleration_limits_rad_s2=acceleration_limits,
             gripper_joint=str(robot_raw["gripper_joint"]),
             home_q_rad=home_q,
+            visual_home_q_rad=visual_home_q,
             home_gripper_fraction=float(robot_raw["home_gripper_fraction"]),
         ),
     )

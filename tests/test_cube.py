@@ -367,6 +367,28 @@ def test_cartesian_web_allows_return_from_measured_pose_just_below_workspace() -
     assert result.ik_error_m < config.ik.reachability_position_tolerance_m
 
 
+def test_visual_home_returns_to_configured_reference_through_bounded_steps() -> None:
+    settings = CubeSettings(**{**cube_settings().__dict__, "cartesian_teleop_enabled": True})
+    with TestClient(create_app(settings)) as client:
+        runtime = client.app.state.runtime
+        assert isinstance(runtime.robot, MockRobot)
+        target_deg = np.rad2deg(runtime.app_config.robot.visual_home_q_rad)
+        # One command is enough for a mock, but it still travels through the
+        # same 5-degree gateway horizon as the physical node.
+        runtime.robot.positions[:] = target_deg - np.array([4.0, 0.0, 0.0, 0.0, 0.0])
+        session = client.post("/api/session/start").json()
+        url = f"/ws/session/{session['session_id']}?token={session['token']}"
+        with client.websocket_connect(url, headers=WS_ORIGIN) as socket:
+            assert socket.receive_json()["type"] == "connected"
+            socket.send_json({"type": "visual_home"})
+            events = [socket.receive_json(), socket.receive_json(), socket.receive_json()]
+            assert events[0]["type"] == "visual_home_started"
+            assert any(event["type"] == "visual_home_progress" for event in events)
+            assert any(event["type"] == "visual_home_complete" for event in events)
+        assert np.allclose(runtime.robot.positions, target_deg)
+        assert client.post("/api/session/end", json=session).status_code == 200
+
+
 def test_soarm_without_config_stays_not_ready() -> None:
     settings = cube_settings()
     settings = CubeSettings(**{**settings.__dict__, "robot_backend": "soarm"})

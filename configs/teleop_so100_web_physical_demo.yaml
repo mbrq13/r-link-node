@@ -81,4 +81,8 @@ robot:
   joint_acceleration_limits_rad_s2: [10000.0, 10000.0, 10000.0, 10000.0, 10000.0]
   gripper_joint: gripper
   home_q_rad: [0.0, -0.5, 0.8, -0.3, 0.0]
+  # Postura inicial alineada visualmente con este SO-ARM físico. No es el
+  # home genérico de simulación: coincide con la referencia guardada en
+  # configs/robots/soarm-001/mujoco_mapping.yaml.
+  visual_home_q_rad: [0.0, -1.727875959, 1.547586454, 1.165008332, 0.0]
   home_gripper_fraction: 0.65

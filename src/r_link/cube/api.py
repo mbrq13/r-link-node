@@ -40,6 +40,9 @@ from r_link.cube.watchdog import Watchdog
 
 log = logging.getLogger("r_link.cube")
 PACKAGE_ROOT = Path(__file__).resolve().parents[3]
+VISUAL_HOME_STEP_INTERVAL_S = 0.20
+VISUAL_HOME_TOLERANCE_DEG = 1.0
+VISUAL_HOME_TIMEOUT_S = 45.0
 
 
 class AuthBody(BaseModel):
@@ -239,6 +242,85 @@ class CubeRuntime:
                 await self.active_task
         self.active_task = None
         self.active_runner = None
+
+    async def start_visual_home(self, session_id: str, token: str) -> dict[str, object]:
+        """Return to the measured visual reference through bounded joint goals."""
+
+        if self.gateway is None or self.cartesian_teleop is None:
+            raise SafetyViolation("visual home is available only with Cartesian web teleop")
+        self.sessions.authenticate(session_id, token)
+        if self.active_task is not None and not self.active_task.done():
+            raise SafetyViolation("another robot motion is already active; use STOP before starting home")
+
+        target_rad = self.app_config.robot.visual_home_q_rad.copy()
+        target_deg = np.rad2deg(target_rad)
+        state = self.gateway.state()
+        current_rad = np.deg2rad(state.joint_positions_deg)
+        ik = self.cartesian_teleop.ik
+        if np.any(target_rad < ik.lower) or np.any(target_rad > ik.upper):
+            raise SafetyViolation("visual home is outside the URDF joint limits")
+        contacts = ik.path_contacts(current_rad, target_rad)
+        if contacts:
+            raise SafetyViolation(f"visual home path contacts model bodies: {sorted(contacts)!r}")
+
+        # Future Cartesian steps must initialize from the final measured home pose.
+        self.cartesian_teleop.release_session(session_id)
+
+        async def execute() -> None:
+            try:
+                deadline = asyncio.get_running_loop().time() + VISUAL_HOME_TIMEOUT_S
+                while True:
+                    current = self.gateway.state()
+                    remaining = target_deg - current.joint_positions_deg
+                    maximum_remaining = float(np.max(np.abs(remaining)))
+                    if maximum_remaining <= VISUAL_HOME_TOLERANCE_DEG:
+                        await self.publish(
+                            session_id,
+                            {
+                                "type": "visual_home_complete",
+                                "state": current.as_dict(),
+                                "remaining_deg": maximum_remaining,
+                            },
+                        )
+                        log.info("VISUAL HOME COMPLETE session=%s", session_id)
+                        return
+                    if asyncio.get_running_loop().time() >= deadline:
+                        raise SafetyViolation("visual home timed out; motion stopped")
+                    next_state = self.gateway.move_joint_targets(
+                        session_id, token, target_deg, source="visual-home"
+                    )
+                    await self.publish(
+                        session_id,
+                        {
+                            "type": "visual_home_progress",
+                            "state": next_state.as_dict(),
+                            "remaining_deg": maximum_remaining,
+                        },
+                    )
+                    await asyncio.sleep(VISUAL_HOME_STEP_INTERVAL_S)
+            except asyncio.CancelledError:
+                with contextlib.suppress(Exception):
+                    self.gateway.stop_session_motion(session_id, token)
+                with contextlib.suppress(Exception):
+                    await self.publish(session_id, {"type": "visual_home_cancelled"})
+                raise
+            except (ConnectionError, RuntimeError, SafetyViolation, SessionError, ValueError) as exc:
+                log.warning("VISUAL HOME FAILED session=%s error=%s", session_id, exc)
+                with contextlib.suppress(Exception):
+                    self.gateway.stop_session_motion(session_id, token)
+                with contextlib.suppress(Exception):
+                    await self.publish(session_id, {"type": "visual_home_error", "error": str(exc)})
+            finally:
+                if self.active_task is asyncio.current_task():
+                    self.active_task = None
+
+        self.active_task = asyncio.create_task(execute())
+        log.info("VISUAL HOME STARTED session=%s target_deg=%s", session_id, np.round(target_deg, 3))
+        return {
+            "type": "visual_home_started",
+            "target_deg": [float(value) for value in target_deg],
+            "state": state.as_dict(),
+        }
 
 
 def _make_runtime(settings: CubeSettings) -> CubeRuntime:
@@ -534,6 +616,10 @@ async def _handle_ws_message(
             assert runtime.watchdog is not None
             runtime.watchdog.heartbeat(session_id)
             return {"type": "heartbeat", "ok": True, "state": gateway.state().as_dict()}
+        if runtime.active_task is not None and not runtime.active_task.done() and kind != "visual_home":
+            raise SafetyViolation("visual home return is active; use STOP to cancel it")
+        if kind == "visual_home":
+            return await runtime.start_visual_home(session_id, token)
         if kind == "teleop_keydown":
             if runtime.teleop is None:
                 raise RuntimeError("teleop unavailable")

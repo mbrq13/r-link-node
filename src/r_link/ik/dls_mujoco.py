@@ -52,6 +52,36 @@ class MujocoDlsIK:
     def forward_position(self, q: np.ndarray) -> np.ndarray:
         return self.forward_pose(q)[:3]
 
+    def path_contacts(self, q_start: np.ndarray, q_goal: np.ndarray, *, samples: int = 25) -> set[tuple[str, str]]:
+        """Return model contacts along a joint-linear path, excluding the resting demo cube."""
+
+        start = np.asarray(q_start, dtype=np.float64)
+        goal = np.asarray(q_goal, dtype=np.float64)
+        if start.shape != self.lower.shape or goal.shape != self.lower.shape:
+            raise ValueError("path joints must match the arm")
+        contacts: set[tuple[str, str]] = set()
+        for fraction in np.linspace(0.0, 1.0, max(2, int(samples))):
+            self.forward_pose(start + fraction * (goal - start))
+            for index in range(self.data.ncon):
+                contact = self.data.contact[index]
+                first = mujoco.mj_id2name(
+                    self.model,
+                    mujoco.mjtObj.mjOBJ_BODY,
+                    int(self.model.geom_bodyid[int(contact.geom1)]),
+                )
+                second = mujoco.mj_id2name(
+                    self.model,
+                    mujoco.mjtObj.mjOBJ_BODY,
+                    int(self.model.geom_bodyid[int(contact.geom2)]),
+                )
+                pair = tuple(sorted((first or "world", second or "world")))
+                # The free cube is a simulation-only teaching prop; the
+                # physical cell supplies its own observed workspace objects.
+                if "practice_cube" in pair:
+                    continue
+                contacts.add(pair)
+        return contacts
+
     def _pose_and_jacobian(
         self, q: np.ndarray
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
