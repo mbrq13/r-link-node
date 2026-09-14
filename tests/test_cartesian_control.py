@@ -54,6 +54,25 @@ def test_workspace_is_clipped() -> None:
     assert np.allclose(command.target_position, config.safety.workspace.maximum)
 
 
+def test_rearm_preserves_measured_pose_just_outside_workspace() -> None:
+    config = load_config()
+    outside = config.safety.workspace.minimum.copy()
+    outside[2] -= 0.01
+    controller = CartesianController(config, start_armed=False)
+    state = state_at(outside)
+    controller.initialize(state)
+
+    rearmed = controller.consume(["n"], state)
+    assert rearmed.armed
+    assert np.allclose(rearmed.target_position, outside)
+    assert np.allclose(rearmed.delta_position, 0.0)
+
+    farther_out = controller.consume(["f"], state)
+    assert np.isclose(farther_out.target_position[2], outside[2])
+    inward = controller.consume(["r"], state)
+    assert inward.target_position[2] > outside[2]
+
+
 def test_orientation_increment_and_rejection() -> None:
     config = load_config()
     controller = CartesianController(config)

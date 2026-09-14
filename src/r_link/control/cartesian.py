@@ -197,7 +197,15 @@ class CartesianController:
             )
         )
         workspace = self.config.safety.workspace
-        self.target_position = np.clip(self.target_position, workspace.minimum, workspace.maximum)
+        # A physical calibration can legitimately start a few millimetres
+        # outside the conservative workspace envelope.  Never snap that
+        # measured pose onto a boundary when the operator rearms/HOLDs: doing
+        # so creates an unintended first movement.  Instead, extend the
+        # admissible interval to include the current target and only reject a
+        # command that moves farther out of the configured workspace.
+        lower = np.minimum(workspace.minimum, previous)
+        upper = np.maximum(workspace.maximum, previous)
+        self.target_position = np.clip(self.target_position, lower, upper)
         self.gripper_target = float(np.clip(self.gripper_target, 0.0, 1.0))
         return CartesianCommand(
             timestamp_s=time.monotonic(),
