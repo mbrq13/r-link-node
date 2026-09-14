@@ -4,6 +4,10 @@ La primera etapa de video de R//LINK usa MJPEG. Es apropiada para una demo:
 es directa, compatible con el navegador y está desacoplada por completo del
 proceso que controla el SO-100. No sustituye WebRTC de baja latencia.
 
+El servidor entrega el tipo HTTP correcto para un stream de imágenes:
+`multipart/x-mixed-replace`. No es un archivo de video descargable; queda
+abierto y se actualiza dentro de la pestaña o del panel del Lab.
+
 En este host se detectó una Logitech C920 en `/dev/video2`. El script publica
 la cámara únicamente en loopback:
 
@@ -12,10 +16,10 @@ cd /home/mbrq/NONHUMAN/HUMANOID_FULLSTACK/R_LINK/r-link-node
 ./scripts/start_c920_mjpeg_stream.sh
 ```
 
-Comprueba la fuente **localmente** antes de exponerla:
+Comprueba el estado **localmente** antes de exponerla:
 
 ```bash
-curl -I http://127.0.0.1:8081/stream.mjpg
+curl http://127.0.0.1:8081/health
 ```
 
 El proceso de cámara no abre `/dev/ttyACM0`; puede detenerse con `Ctrl+C` sin
