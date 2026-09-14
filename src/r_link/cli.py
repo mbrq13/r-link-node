@@ -211,7 +211,7 @@ def teleop_main(argv: list[str] | None = None) -> int:
 
     _print_controls(config)
     if args.backend == "real":
-        print("REAL BACKEND ARMED: keep the physical emergency stop within reach.")
+        print("REAL BACKEND READY in HOLD: press N to arm from the measured pose; keep E-stop within reach.")
     frame = 0
     started = time.monotonic()
     next_status = started
