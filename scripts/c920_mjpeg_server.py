@@ -81,9 +81,13 @@ def make_handler(frames: LatestFrame) -> type[BaseHTTPRequestHandler]:
         def log_message(self, format: str, *args: object) -> None:
             LOG.info("%s - %s", self.address_string(), format % args)
 
-        def _send_headers(self, status: HTTPStatus, content_type: str) -> None:
+        def _send_headers(
+            self, status: HTTPStatus, content_type: str, *, content_length: int | None = None
+        ) -> None:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
+            if content_length is not None:
+                self.send_header("Content-Length", str(content_length))
             self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
             self.send_header("Pragma", "no-cache")
             self.send_header("X-Content-Type-Options", "nosniff")
@@ -92,12 +96,19 @@ def make_handler(frames: LatestFrame) -> type[BaseHTTPRequestHandler]:
         def do_GET(self) -> None:
             if self.path == "/health":
                 body = json.dumps({"ok": frames.error is None, "error": frames.error}).encode()
-                self._send_headers(HTTPStatus.OK if frames.error is None else HTTPStatus.SERVICE_UNAVAILABLE, "application/json")
+                self._send_headers(
+                    HTTPStatus.OK if frames.error is None else HTTPStatus.SERVICE_UNAVAILABLE,
+                    "application/json",
+                    content_length=len(body),
+                )
                 self.wfile.write(body)
                 return
             if self.path != "/stream.mjpg":
-                self._send_headers(HTTPStatus.NOT_FOUND, "text/plain; charset=utf-8")
-                self.wfile.write(b"Not found\n")
+                body = b"Not found\n"
+                self._send_headers(
+                    HTTPStatus.NOT_FOUND, "text/plain; charset=utf-8", content_length=len(body)
+                )
+                self.wfile.write(body)
                 return
             self._send_headers(HTTPStatus.OK, f"multipart/x-mixed-replace; boundary={BOUNDARY}")
             previous: bytes | None = None
