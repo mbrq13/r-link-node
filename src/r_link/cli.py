@@ -211,9 +211,12 @@ def teleop_main(argv: list[str] | None = None) -> int:
 
     _print_controls(config)
     if args.backend == "real":
-        print("REAL BACKEND READY in HOLD: press N to arm from the measured pose; keep E-stop within reach.")
+        print(
+            "REAL BACKEND READY in HOLD: press N to arm from the measured pose; keep E-stop within reach."
+        )
     frame = 0
     started = time.monotonic()
+    previous_control_s = started
     next_status = started
     rejected_until = 0.0
     last_limit = ""
@@ -222,6 +225,12 @@ def teleop_main(argv: list[str] | None = None) -> int:
         with viewer_context as viewer:
             while True:
                 frame_started = time.monotonic()
+                # The real Feetech bus can run slower than the requested
+                # simulation rate.  Use elapsed wall time for joint velocity
+                # and acceleration limiting so a slow bus does not reduce
+                # every physical command to an imperceptible micro-step.
+                control_dt_s = min(max(frame_started - previous_control_s, 1e-3), 0.1)
+                previous_control_s = frame_started
                 if viewer is not None and not viewer.is_running():
                     break
                 if args.steps and frame >= args.steps:
@@ -284,7 +293,7 @@ def teleop_main(argv: list[str] | None = None) -> int:
                         state.q,
                         command.target_position,
                         command.target_orientation_xyzw,
-                        1.0 / config.control_rate_hz,
+                        control_dt_s,
                     )
                     joint_command = JointCommand(
                         timestamp_s=time.monotonic(),

@@ -163,6 +163,7 @@ class LerobotSO100Backend:
         self._previous_time: float | None = None
         self._motion_armed = False
         self._controllers_initialized = False
+        self._last_feedback_log_s = 0.0
 
     def _connect_disarmed(self) -> None:
         """Open and validate the bus without changing motor controller state.
@@ -300,32 +301,36 @@ class LerobotSO100Backend:
             {name: round(value, 3) for name, value in action.items()},
             {name: round(float(value), 3) for name, value in sent_action.items()},
         )
-        # Give the position servo a bounded interval to respond, then expose
-        # measured tracking rather than inferring physical movement from a
-        # successful serial write.
-        time.sleep(0.15)
-        actuator_feedback = {
-            register: self.robot.bus.sync_read(
-                register, normalize=False, num_retry=self.torque_enable_retries
+        # Do not sleep 150 ms here: a real serial/control cycle is slower
+        # than simulation already, and that artificial pause made the IK
+        # compute 30 Hz-sized joint increments while commands were sent at
+        # only ~6 Hz.  Sample expensive diagnostics at a low rate; the state
+        # read below remains the per-frame physical feedback used by safety.
+        now_s = time.monotonic()
+        if now_s - self._last_feedback_log_s >= 0.5:
+            actuator_feedback = {
+                register: self.robot.bus.sync_read(
+                    register, normalize=False, num_retry=self.torque_enable_retries
+                )
+                for register in (
+                    "Torque_Enable",
+                    "Goal_Position",
+                    "Present_Position",
+                    "Present_Current",
+                    "Present_Load",
+                    "Present_Voltage",
+                    "Status",
+                    "Moving",
+                )
+            }
+            log.info(
+                "SO-ARM ACTUATOR FEEDBACK shoulder_pan=%s",
+                {
+                    register: int(values["shoulder_pan"])
+                    for register, values in actuator_feedback.items()
+                },
             )
-            for register in (
-                "Torque_Enable",
-                "Goal_Position",
-                "Present_Position",
-                "Present_Current",
-                "Present_Load",
-                "Present_Voltage",
-                "Status",
-                "Moving",
-            )
-        }
-        log.info(
-            "SO-ARM ACTUATOR FEEDBACK shoulder_pan=%s",
-            {
-                register: int(values["shoulder_pan"])
-                for register, values in actuator_feedback.items()
-            },
-        )
+            self._last_feedback_log_s = now_s
         result = self.state()
         log.info("SO-ARM ACTION FEEDBACK model_deg=%s", np.round(np.rad2deg(result.q), 3).tolist())
         return result
