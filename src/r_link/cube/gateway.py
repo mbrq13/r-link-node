@@ -169,6 +169,34 @@ class SafetyGateway:
         self.last_command_at_s = time.monotonic()
         return self.robot.move_joints(bounded_target)
 
+    def system_move_joint_targets(self, target_deg: object, *, source: str) -> CubeRobotState:
+        """Bounded local recovery motion after a browser watchdog timeout.
+
+        This intentionally has no session or watchdog authorization because it
+        is called only by the node's timeout handler. It keeps the same URDF
+        target shape and physical per-command horizon as Cartesian control.
+        """
+
+        del source
+        if self.stop_active:
+            raise SafetyViolation("global STOP is active")
+        if not self.robot.is_connected():
+            raise SafetyViolation("robot is not connected")
+        import numpy as np
+
+        target = np.asarray(target_deg, dtype=float)
+        state = self.robot.get_state()
+        current = state.joint_positions_deg
+        if target.shape != current.shape or not np.all(np.isfinite(target)):
+            raise SafetyViolation("recovery joint target does not match robot state")
+        bounded_target = current + np.clip(
+            target - current,
+            -self.config.max_command_delta_deg,
+            self.config.max_command_delta_deg,
+        )
+        self.last_command_at_s = time.monotonic()
+        return self.robot.move_joints(bounded_target)
+
     def gripper_step(
         self, session_id: str, token: str, direction: int, *, step_fraction: float
     ) -> CubeRobotState:

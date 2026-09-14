@@ -389,6 +389,28 @@ def test_visual_home_returns_to_configured_reference_through_bounded_steps() -> 
         assert client.post("/api/session/end", json=session).status_code == 200
 
 
+def test_watchdog_can_park_at_visual_home_before_torque_off() -> None:
+    settings = CubeSettings(
+        **{
+            **cube_settings().__dict__,
+            "cartesian_teleop_enabled": True,
+            "watchdog_timeout_s": 0.05,
+            "watchdog_return_visual_home": True,
+        }
+    )
+    with TestClient(create_app(settings)) as client:
+        runtime = client.app.state.runtime
+        assert isinstance(runtime.robot, MockRobot)
+        target_deg = np.rad2deg(runtime.app_config.robot.visual_home_q_rad)
+        runtime.robot.positions[:] = target_deg - np.array([4.0, 0.0, 0.0, 0.0, 0.0])
+        assert client.post("/api/session/start").status_code == 200
+        # No heartbeat: the watchdog must locally park, then perform STOP.
+        time.sleep(0.6)
+        assert np.allclose(runtime.robot.positions, target_deg)
+        assert runtime.gateway is not None and runtime.gateway.stop_active
+        assert client.get("/api/node/status").json()["status"] == "STOPPED"
+
+
 def test_soarm_without_config_stays_not_ready() -> None:
     settings = cube_settings()
     settings = CubeSettings(**{**settings.__dict__, "robot_backend": "soarm"})

@@ -81,6 +81,7 @@ class CubeRuntime:
     cartesian_teleop: CartesianWebTeleop | None = None
     active_runner: SafeCodeRunner | None = None
     active_task: asyncio.Task[None] | None = None
+    recovery_task: asyncio.Task[None] | None = None
     preflights: dict[str, StoredPreflight] = field(default_factory=dict)
     sockets: dict[str, set[WebSocket]] = field(default_factory=dict)
 
@@ -145,6 +146,7 @@ class CubeRuntime:
                 "active": self.watchdog is not None,
                 "healthy": self.watchdog is not None and self.watchdog.healthy,
                 "timeout_ms": self.settings.watchdog_timeout_s * 1000,
+                "return_visual_home": self.settings.watchdog_return_visual_home,
             },
             "camera": (self.camera or CameraService(False, None)).as_dict(),
             "robot_state": state,
@@ -166,9 +168,64 @@ class CubeRuntime:
             self.active_runner.cancel()
         if self.active_task is not None:
             self.active_task.cancel()
+        can_park = (
+            self.settings.watchdog_return_visual_home
+            and self.gateway is not None
+            and self.cartesian_teleop is not None
+            and self.robot.is_connected()
+            and (self.active_task is None or self.active_task.done())
+        )
+        if can_park:
+            self.recovery_task = asyncio.get_running_loop().create_task(
+                self._return_visual_home_after_watchdog(session_id)
+            )
+            return
         if self.gateway is not None:
             with contextlib.suppress(Exception):
                 self.gateway.emergency_stop("watchdog timeout")
+
+    async def _return_visual_home_after_watchdog(self, session_id: str) -> None:
+        """Locally park after browser loss, then apply the normal torque-off stop."""
+
+        assert self.gateway is not None
+        assert self.cartesian_teleop is not None
+        gateway = self.gateway
+        target_rad = self.app_config.robot.visual_home_q_rad.copy()
+        target_deg = np.rad2deg(target_rad)
+        try:
+            initial = gateway.state()
+            contacts = self.cartesian_teleop.ik.path_contacts(
+                np.deg2rad(initial.joint_positions_deg), target_rad
+            )
+            if contacts:
+                raise SafetyViolation(f"watchdog home path contacts model bodies: {sorted(contacts)!r}")
+            deadline = asyncio.get_running_loop().time() + VISUAL_HOME_TIMEOUT_S
+            log.warning("WATCHDOG VISUAL HOME START session=%s", session_id)
+            while True:
+                state = gateway.state()
+                remaining = target_deg - state.joint_positions_deg
+                maximum_remaining = float(np.max(np.abs(remaining)))
+                if maximum_remaining <= VISUAL_HOME_TOLERANCE_DEG:
+                    log.warning(
+                        "WATCHDOG VISUAL HOME COMPLETE session=%s remaining_deg=%.2f",
+                        session_id,
+                        maximum_remaining,
+                    )
+                    return
+                if asyncio.get_running_loop().time() >= deadline:
+                    raise SafetyViolation("watchdog visual home timed out")
+                gateway.system_move_joint_targets(target_deg, source="watchdog-visual-home")
+                await asyncio.sleep(VISUAL_HOME_STEP_INTERVAL_S)
+        except (ConnectionError, RuntimeError, SafetyViolation, ValueError) as exc:
+            log.warning("WATCHDOG VISUAL HOME FAILED session=%s error=%s", session_id, exc)
+        finally:
+            # The normal stop is deliberately retained. The only difference is
+            # that a healthy local servo bus gets a bounded opportunity to park
+            # before torque is released.
+            with contextlib.suppress(Exception):
+                gateway.emergency_stop("watchdog timeout after visual home")
+            if self.recovery_task is asyncio.current_task():
+                self.recovery_task = None
 
     async def start(self) -> None:
         try:
@@ -227,6 +284,10 @@ class CubeRuntime:
             log.exception("NODE NOT READY: %s", self.readiness_reason)
 
     async def close(self) -> None:
+        if self.recovery_task is not None and not self.recovery_task.done():
+            self.recovery_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self.recovery_task
         await self.cancel_code()
         with contextlib.suppress(Exception):
             if self.gateway is not None and self.robot.is_connected():

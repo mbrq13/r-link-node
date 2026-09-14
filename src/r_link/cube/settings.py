@@ -48,6 +48,9 @@ class CubeSettings:
     # have been verified.
     cartesian_teleop_enabled: bool = False
     cartesian_step_m: float = 0.004
+    # An explicit deployment choice: on browser heartbeat loss, locally park
+    # the arm before disabling torque. It never applies to bus/power faults.
+    watchdog_return_visual_home: bool = False
 
     @classmethod
     def from_env(cls) -> CubeSettings:
@@ -92,4 +95,5 @@ class CubeSettings:
             ).resolve(),
             cartesian_teleop_enabled=_bool("CARTESIAN_TELEOP_ENABLED", False),
             cartesian_step_m=_positive_float("CARTESIAN_STEP_M", 0.004),
+            watchdog_return_visual_home=_bool("WATCHDOG_RETURN_VISUAL_HOME", False),
         )
