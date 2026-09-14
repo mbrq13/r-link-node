@@ -194,6 +194,24 @@ def test_cartesian_only_physical_mode_does_not_enable_direct_joints_or_code() ->
         gateway.teleop_step(session.session_id, session.token, 1, 1)
 
 
+def test_cartesian_web_allows_return_from_measured_pose_just_below_workspace() -> None:
+    config = load_config("configs/teleop_so100_real.yaml")
+    robot = MockRobot(config.robot.arm_joints)
+    # This is a real measured pose whose FK TCP is z=25 mm, below the nominal
+    # 35 mm workspace floor. A lateral move must not be rejected merely
+    # because its unchanged z coordinate is still below that conservative box.
+    robot.positions[:] = [-2.989, -99.352, 86.384, 68.86, -1.67]
+    robot.connect()
+    sessions = SessionManager()
+    session = sessions.start()
+    gateway = SafetyGateway(robot, None, sessions, lambda: True, GatewayConfig(2, 5))
+
+    result = CartesianWebTeleop(gateway, config, step_m=0.004).step(
+        session.session_id, session.token, [1, 0, 0]
+    )
+    assert result.ik_error_m < config.ik.reachability_position_tolerance_m
+
+
 def test_soarm_without_config_stays_not_ready() -> None:
     settings = cube_settings()
     settings = CubeSettings(**{**settings.__dict__, "robot_backend": "soarm"})

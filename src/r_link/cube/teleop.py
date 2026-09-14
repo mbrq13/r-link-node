@@ -83,12 +83,17 @@ class CartesianWebTeleop:
         pose = self.ik.forward_pose(q_current)
         requested = pose[:3] + vector * self.step_m
         workspace = self.config.safety.workspace
-        # A browser command is explicit: reject outside workspace instead of
-        # silently changing its direction or apparent distance.
-        if np.any(requested < workspace.minimum) or np.any(requested > workspace.maximum):
+        # The assembled physical arm can start a few millimetres outside the
+        # conservative box (e.g. its measured TCP is 25 mm high while the
+        # nominal floor is 35 mm). Do not trap it there: make the current
+        # measured pose a temporary boundary, so only a command farther
+        # outward is rejected. This is the same policy as desktop teleop.
+        lower = np.minimum(workspace.minimum, pose[:3])
+        upper = np.maximum(workspace.maximum, pose[:3])
+        if np.any(requested < lower) or np.any(requested > upper):
             raise SafetyViolation(
                 "Cartesian target is outside the configured workspace "
-                f"[{workspace.minimum.tolist()}, {workspace.maximum.tolist()}] m"
+                f"[{lower.tolist()}, {upper.tolist()}] m"
             )
 
         assessment = self.ik.assess_target(
