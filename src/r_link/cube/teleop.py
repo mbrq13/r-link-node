@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, replace
 
 import numpy as np
 
 from r_link.config import AppConfig
+from r_link.contracts import RobotState
+from r_link.control.cartesian import CartesianController
 from r_link.cube.gateway import SafetyGateway, SafetyViolation
 from r_link.cube.models import CubeRobotState
 from r_link.ik.dls_mujoco import MujocoDlsIK
@@ -51,12 +54,12 @@ class CartesianStepResult:
 
 
 class CartesianWebTeleop:
-    """One browser press becomes one small XYZ target in the base frame.
+    """Browser Cartesian control using the same incremental controller as desktop.
 
-    It is intentionally stateless with respect to target accumulation: every
-    press begins at the measured encoder pose.  A delayed mobile packet can
-    therefore never queue an old desired TCP position after the arm has been
-    manually repositioned or has fallen behind.
+    A controller belongs to an authenticated session, so a reconnect during a
+    watchdog window keeps its deliberate target.  A new session always starts
+    from freshly measured joints.  This matches desktop keyboard behaviour
+    while avoiding a target transfer between operators.
     """
 
     def __init__(self, gateway: SafetyGateway, config: AppConfig, *, step_m: float) -> None:
@@ -65,11 +68,33 @@ class CartesianWebTeleop:
         self.gateway = gateway
         self.config = config
         self.step_m = float(step_m)
+        self._controller_config = replace(
+            config,
+            motion=replace(config.motion, tcp_step_m=self.step_m),
+        )
         self.ik = MujocoDlsIK(config)
+        self._controllers: dict[str, CartesianController] = {}
+        self._previous_command_at_s: dict[str, float] = {}
 
-    def step(
-        self, session_id: str, token: str, direction: object
-    ) -> CartesianStepResult:
+    def release_session(self, session_id: str) -> None:
+        """Forget a target when ownership ends; reconnects retain it until then."""
+
+        self._controllers.pop(session_id, None)
+        self._previous_command_at_s.pop(session_id, None)
+
+    def _measured_state(self) -> tuple[CubeRobotState, RobotState]:
+        cube_state = self.gateway.state()
+        q_current = np.deg2rad(cube_state.joint_positions_deg)
+        pose = self.ik.forward_pose(q_current)
+        return cube_state, RobotState(
+            timestamp_s=time.monotonic(),
+            q=q_current,
+            dq=np.zeros_like(q_current),
+            tcp_pose7=pose,
+            gripper_opening=cube_state.gripper_opening,
+        )
+
+    def _key_for_direction(self, direction: object) -> str:
         vector = np.asarray(direction, dtype=float)
         if vector.shape != (3,) or not np.all(np.isfinite(vector)):
             raise SafetyViolation("Cartesian direction must be a finite [x, y, z] vector")
@@ -77,44 +102,68 @@ class CartesianWebTeleop:
             raise SafetyViolation("Cartesian direction components must be -1, 0, or 1")
         if np.count_nonzero(vector) != 1:
             raise SafetyViolation("use one Cartesian direction per web command")
+        keymap = {
+            (1.0, 0.0, 0.0): "x_positive",
+            (-1.0, 0.0, 0.0): "x_negative",
+            (0.0, 1.0, 0.0): "y_positive",
+            (0.0, -1.0, 0.0): "y_negative",
+            (0.0, 0.0, 1.0): "z_positive",
+            (0.0, 0.0, -1.0): "z_negative",
+        }
+        return self.config.keyboard[keymap[tuple(vector)]]
 
-        state = self.gateway.state()
-        q_current = np.deg2rad(state.joint_positions_deg)
-        pose = self.ik.forward_pose(q_current)
-        requested = pose[:3] + vector * self.step_m
-        workspace = self.config.safety.workspace
-        # The assembled physical arm can start a few millimetres outside the
-        # conservative box (e.g. its measured TCP is 25 mm high while the
-        # nominal floor is 35 mm). Do not trap it there: make the current
-        # measured pose a temporary boundary, so only a command farther
-        # outward is rejected. This is the same policy as desktop teleop.
-        lower = np.minimum(workspace.minimum, pose[:3])
-        upper = np.maximum(workspace.maximum, pose[:3])
-        if np.any(requested < lower) or np.any(requested > upper):
-            raise SafetyViolation(
-                "Cartesian target is outside the configured workspace "
-                f"[{lower.tolist()}, {upper.tolist()}] m"
-            )
+    def _controller(self, session_id: str, state: RobotState) -> CartesianController:
+        controller = self._controllers.get(session_id)
+        if controller is None:
+            controller = CartesianController(self._controller_config)
+            controller.initialize(state)
+            self._controllers[session_id] = controller
+        return controller
 
+    def step(
+        self, session_id: str, token: str, direction: object
+    ) -> CartesianStepResult:
+        key = self._key_for_direction(direction)
+        _, measured = self._measured_state()
+        controller = self._controller(session_id, measured)
+        command = controller.consume([key], measured)
+        requested = command.target_position.copy()
         assessment = self.ik.assess_target(
-            q_current, requested, pose[3:7], enforce_orientation=False
+            measured.q,
+            requested,
+            command.target_orientation_xyzw,
+            enforce_orientation=False,
         )
         if not assessment.position_reachable:
+            controller.reject(command, position=True)
             raise SafetyViolation(
                 "IK cannot reach this Cartesian step within "
                 f"{self.config.ik.reachability_position_tolerance_m * 1000:.1f} mm "
                 f"(residual {assessment.position_error_m * 1000:.1f} mm)"
             )
-        # The arm has five joints.  Translation does not impose a gripper
-        # orientation, so the solver is free to choose an achievable wrist pose.
-        target_deg = np.rad2deg(assessment.q_solution)
+        now_s = time.monotonic()
+        previous_s = self._previous_command_at_s.get(session_id)
+        dt_s = 1.0 / self.config.control_rate_hz if previous_s is None else now_s - previous_s
+        # Use the identical real-loop clock policy: slow serial calls must not
+        # shrink every command into an imperceptible micro-step.
+        dt_s = min(max(dt_s, 1e-3), 0.1)
+        self._previous_command_at_s[session_id] = now_s
+        ik_result = self.ik.solve(
+            measured.q,
+            requested,
+            command.target_orientation_xyzw,
+            dt_s,
+            enforce_orientation=False,
+        )
+        # The arm has five joints. Translation intentionally leaves gripper
+        # orientation free, exactly like the desktop keyboard loop.
+        target_deg = np.rad2deg(ik_result.q)
         next_state = self.gateway.move_joint_targets(
             session_id, token, target_deg, source="cartesian-web"
         )
-        achieved = self.ik.forward_position(assessment.q_solution)
         return CartesianStepResult(
             state=next_state,
             requested_position_m=requested,
-            achieved_position_m=achieved,
-            ik_error_m=float(np.linalg.norm(requested - achieved)),
+            achieved_position_m=self.ik.forward_position(assessment.q_solution),
+            ik_error_m=assessment.position_error_m,
         )

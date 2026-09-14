@@ -132,12 +132,17 @@ class SafetyGateway:
         *,
         source: str,
     ) -> CubeRobotState:
-        """Accept a complete IK solution only after an independent delta check.
+        """Send a bounded prefix of a complete Cartesian IK solution.
 
         The Cartesian path deliberately uses the MuJoCo URDF ranges and IK
         reachability check, rather than the commissioning-only per-joint
         envelope.  It still cannot bypass session ownership, watchdog,
-        connection state, or the per-command physical horizon.
+        connection state, or the per-command physical horizon.  Desktop
+        teleoperation relies on LeRobot's ``max_relative_target`` behaviour:
+        a far IK solution is approached through successive bounded goals, not
+        discarded.  The web path must use the same semantics or a perfectly
+        valid small XYZ request can be rejected merely because its full IK
+        solution is farther than one actuator horizon away.
         """
 
         del source
@@ -150,14 +155,19 @@ class SafetyGateway:
         if target.shape != current.shape or not np.all(np.isfinite(target)):
             raise SafetyViolation("IK joint target does not match robot state")
         delta = target - current
-        if np.any(np.abs(delta) > self.config.max_command_delta_deg):
-            largest = float(np.max(np.abs(delta)))
-            raise SafetyViolation(
-                f"IK solution requires {largest:.2f}° in one command; "
-                f"limit is {self.config.max_command_delta_deg:g}°"
+        bounded_target = current + np.clip(
+            delta,
+            -self.config.max_command_delta_deg,
+            self.config.max_command_delta_deg,
+        )
+        if not np.array_equal(bounded_target, target):
+            log.info(
+                "CARTESIAN HORIZON CLIPPED largest_delta=%.2f limit=%.2f",
+                float(np.max(np.abs(delta))),
+                self.config.max_command_delta_deg,
             )
         self.last_command_at_s = time.monotonic()
-        return self.robot.move_joints(target)
+        return self.robot.move_joints(bounded_target)
 
     def gripper_step(
         self, session_id: str, token: str, direction: int, *, step_fraction: float

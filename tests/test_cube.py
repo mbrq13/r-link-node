@@ -4,6 +4,7 @@ import asyncio
 import time
 from pathlib import Path
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
@@ -190,6 +191,34 @@ def test_cartesian_web_step_uses_ik_and_returns_feedback() -> None:
                 "wrist_flex": 0.0,
                 "wrist_roll": 0.0,
             }
+
+
+def test_cartesian_web_reuses_desktop_target_across_steps() -> None:
+    config = load_config()
+    robot = MockRobot(config.robot.arm_joints)
+    robot.connect()
+    sessions = SessionManager()
+    session = sessions.start()
+    gateway = SafetyGateway(robot, None, sessions, lambda: True, GatewayConfig(2, 5))
+    teleop = CartesianWebTeleop(gateway, config, step_m=0.004)
+
+    first = teleop.step(session.session_id, session.token, [1, 0, 0])
+    second = teleop.step(session.session_id, session.token, [1, 0, 0])
+
+    # The physical joints move only a bounded prefix toward the first target,
+    # but the session's Cartesian target advances exactly as desktop W does.
+    assert np.allclose(second.requested_position_m - first.requested_position_m, [0.004, 0, 0])
+
+
+def test_cartesian_horizon_clips_instead_of_rejecting_a_valid_ik_prefix() -> None:
+    _, _, gateway, session_id, token = ready_gateway()
+    state = gateway.move_joint_targets(
+        session_id,
+        token,
+        np.array([20.0, -20.0, 0.0, 0.0, 0.0]),
+        source="test",
+    )
+    assert np.allclose(state.joint_positions_deg, [5.0, -5.0, 0.0, 0.0, 0.0])
 
 
 def test_cartesian_only_physical_mode_does_not_enable_direct_joints_or_code() -> None:

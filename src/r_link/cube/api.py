@@ -337,6 +337,8 @@ def create_app(settings: CubeSettings | None = None) -> FastAPI:
             await runtime.cancel_code()
             if runtime.teleop is not None:
                 runtime.teleop.release_session(body.session_id, body.token)
+            if runtime.cartesian_teleop is not None:
+                runtime.cartesian_teleop.release_session(body.session_id)
             if runtime.gateway is not None and runtime.robot.is_connected():
                 runtime.gateway.stop_session_motion(body.session_id, body.token)
             runtime.sessions.end(body.session_id, body.token)
