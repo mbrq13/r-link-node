@@ -576,6 +576,7 @@ async def _handle_ws_message(
                 log.exception("SO-ARM stop also reported a communication error")
         return {"type": "error", "error": "hardware communication lost; emergency stop active"}
     except (KeyError, RuntimeError, SafetyViolation, SessionError, TypeError, ValueError) as exc:
+        log.warning("WEBSOCKET COMMAND REJECTED session=%s error=%s", session_id, exc)
         return {"type": "error", "error": str(exc)}
 
 
