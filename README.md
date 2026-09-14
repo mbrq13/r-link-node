@@ -97,6 +97,22 @@ Viser replica el robot, target, TCP, error y modo de seguridad en navegador:
 uv run r-link-teleop --viser --viser-port 8080
 ```
 
+Durante la teleoperación física úsalo desde el mismo proceso para depurar la
+cadena completa. Abre `http://127.0.0.1:8081` en el navegador:
+
+```bash
+uv run --extra real --extra viser r-link-teleop \
+  --backend real --headless --viser --viser-port 8081 \
+  --config outputs/teleop_so100_commissioning.yaml \
+  --real-config configs/so100_real.yaml --enable-real
+```
+
+La esfera naranja es el TCP solicitado por teclado; la azul es el TCP que el
+IK puede alcanzar con sus límites; la verde es el TCP inferido desde los
+encoders del brazo real. El panel distingue el error de IK del error de
+seguimiento físico: si azul y naranja coinciden pero verde no, el problema no
+es la simulación ni el solver, sino el accionamiento físico.
+
 Para grabar cada frame en CSV:
 
 ```bash

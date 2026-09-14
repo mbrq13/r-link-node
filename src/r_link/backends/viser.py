@@ -54,12 +54,18 @@ class ViserMirror:
             "/teleop/target_orientation", axes_length=0.045, axes_radius=0.002
         )
         self.achieved = self.server.scene.add_icosphere(
-            "/teleop/achieved", radius=0.007, color=(50, 220, 120)
+            "/teleop/measured_tcp", radius=0.007, color=(50, 220, 120)
+        )
+        self.ik_solution = self.server.scene.add_icosphere(
+            "/teleop/ik_solution", radius=0.008, color=(75, 145, 255)
         )
         self.rejected = self.server.scene.add_icosphere(
             "/teleop/rejected", radius=0.012, color=(255, 165, 15), visible=False
         )
-        self.error = self.server.gui.add_text("IK error", "0.0 mm", disabled=True)
+        self.ik_error = self.server.gui.add_text("IK target error", "0.0 mm", disabled=True)
+        self.tracking_error = self.server.gui.add_text(
+            "Physical tracking error", "0.0 mm", disabled=True
+        )
         self.orientation_error = self.server.gui.add_text(
             "Orientation error", "0.0 deg", disabled=True
         )
@@ -94,7 +100,11 @@ class ViserMirror:
         self.target_frame.position = tuple(command.target_position)
         self.target_frame.wxyz = tuple(command.target_orientation_xyzw[[3, 0, 1, 2]])
         self.achieved.position = tuple(state.tcp_pose7[:3])
-        self.error.value = f"{ik_result.error_m * 1000:.1f} mm"
+        self.ik_solution.position = tuple(ik_result.achieved_position)
+        self.ik_error.value = f"{ik_result.error_m * 1000:.1f} mm"
+        self.tracking_error.value = (
+            f"{np.linalg.norm(command.target_position - state.tcp_pose7[:3]) * 1000:.1f} mm"
+        )
         self.orientation_error.value = f"{np.rad2deg(ik_result.orientation_error_rad):.1f} deg"
         self.rejected.visible = rejected
         if rejected and attempted_position is not None:
