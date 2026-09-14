@@ -299,7 +299,18 @@ def teleop_main(argv: list[str] | None = None) -> int:
                     if rejected_orientation:
                         labels.append("TRACK-ORI" if tracking_orientation else "ORI")
                     last_limit = "+".join(labels)
-                state = backend.apply(joint_command)
+                # The MuJoCo backend may be stepped continuously in HOLD to
+                # keep its viewer responsive. A physical arm must not receive
+                # a command, or have its torque enabled, until the operator
+                # explicitly arms it. E-STOP exits the loop so ``finally``
+                # closes the real backend and drops torque.
+                if args.backend == "real" and command.emergency_stop:
+                    print("E-STOP requested; releasing the real backend.")
+                    break
+                if args.backend == "real" and not command.armed:
+                    state = backend.state()
+                else:
+                    state = backend.apply(joint_command)
                 recorder.append(
                     state,
                     command,
