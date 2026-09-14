@@ -107,6 +107,13 @@ El backend real arranca desarmado. Pulsa `N` sólo cuando el estado leído y el
 TCP calculado sean coherentes. `Esc` enclava el hold lógico, pero no reemplaza
 el E-stop físico.
 
+El perfil `teleop_so100_real.yaml` es el perfil de demostración: genera un
+primer objetivo de joint efectivo para los STS3215, cuya zona muerta puede
+ignorar microórdenes. El driver conserva un horizonte medido de 5° por servo,
+límites del URDF, workspace, verificación de encoder y el sembrado de goal
+actual antes de activar torque. No uses el archivo generado bajo `outputs/`
+para una demostración; corresponde sólo a commissioning por joint.
+
 ## Primer movimiento real: commissioning por joint
 
 Antes de disponer de límites físicos completos, sólo se permite un primer test
