@@ -103,7 +103,7 @@ cadena completa. Abre `http://127.0.0.1:8081` en el navegador:
 ```bash
 uv run --extra real --extra viser r-link-teleop \
   --backend real --headless --viser --viser-port 8081 \
-  --config outputs/teleop_so100_commissioning.yaml \
+  --config configs/teleop_so100_real.yaml \
   --real-config configs/so100_real.yaml --enable-real
 ```
 
