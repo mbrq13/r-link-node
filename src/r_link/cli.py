@@ -187,10 +187,23 @@ def teleop_main(argv: list[str] | None = None) -> int:
                 backend.model, backend.data, key_callback=keyboard.on_keycode
             )
     terminal_reader = None
-    if args.headless and not script and sys.stdin.isatty():
-        terminal_reader = TerminalKeyboardReader(keyboard)
-        terminal_reader.start()
-        print("Terminal keyboard active; keep this terminal focused.")
+    if args.headless and not script:
+        # The real arm has no MuJoCo desktop window, but it still needs the
+        # same key-down/key-up handling as simulation: a held W/O/etc. must
+        # generate one bounded control frame at every control tick.  Pynput
+        # provides that when a desktop session is available.  Over SSH or a
+        # headless host, preserve the terminal/autorepeat fallback instead.
+        desktop_keyboard = HeldKeyboardListener(keyboard, _continuous_keys(config))
+        if desktop_keyboard.start():
+            print("Continuous keyboard active; keep this desktop session focused.")
+        else:
+            desktop_keyboard = None
+            if sys.stdin.isatty():
+                terminal_reader = TerminalKeyboardReader(keyboard)
+                terminal_reader.start()
+                print("Terminal keyboard active; keep this terminal focused.")
+            else:
+                print("WARNING: no interactive keyboard input is available.")
 
     _print_controls(config)
     if args.backend == "real":
