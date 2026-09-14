@@ -33,7 +33,7 @@ class SafetyGateway:
     def __init__(
         self,
         robot: RobotInterface,
-        calibration: CalibrationProfile,
+        calibration: CalibrationProfile | None,
         sessions: SessionManager,
         watchdog_healthy: Callable[[], bool],
         config: GatewayConfig,
@@ -45,6 +45,14 @@ class SafetyGateway:
         self.config = config
         self.stop_active = False
         self.last_command_at_s: float | None = None
+
+    def _require_joint_profile(self) -> CalibrationProfile:
+        if self.calibration is None:
+            raise SafetyViolation(
+                "direct joint and code control are disabled: this physical node is "
+                "running Cartesian-web-only without a measured operating profile"
+            )
+        return self.calibration
 
     def _authorize(self, session_id: str, token: str) -> None:
         self.sessions.authenticate(session_id, token)
@@ -70,7 +78,7 @@ class SafetyGateway:
         del source
         self._authorize(session_id, token)
         try:
-            profile = self.calibration.joint(joint)
+            profile = self._require_joint_profile().joint(joint)
         except KeyError as exc:
             raise SafetyViolation(str(exc)) from exc
         state = self.robot.get_state()
@@ -103,7 +111,7 @@ class SafetyGateway:
         target = (
             float(state.joint_positions_deg[joint - 1]) + direction * self.config.teleop_step_deg
         )
-        profile = self.calibration.joint(joint)
+        profile = self._require_joint_profile().joint(joint)
         # Teleop deliberately stops at a boundary rather than silently moving past it.
         if not profile.safe_min_deg <= target <= profile.safe_max_deg:
             log.info(

@@ -16,6 +16,7 @@ from r_link.cube.models import CubeRobotState
 from r_link.cube.robots import MockRobot, SOARMRobot
 from r_link.cube.session import SessionManager
 from r_link.cube.settings import CubeSettings
+from r_link.cube.teleop import CartesianWebTeleop
 from r_link.cube.watchdog import Watchdog
 
 
@@ -175,6 +176,22 @@ def test_cartesian_web_step_uses_ik_and_returns_feedback() -> None:
                 "wrist_flex": 0.0,
                 "wrist_roll": 0.0,
             }
+
+
+def test_cartesian_only_physical_mode_does_not_enable_direct_joints_or_code() -> None:
+    config = load_config("configs/teleop_so100_real.yaml")
+    robot = MockRobot(config.robot.arm_joints)
+    robot.connect()
+    sessions = SessionManager()
+    session = sessions.start()
+    gateway = SafetyGateway(robot, None, sessions, lambda: True, GatewayConfig(2, 5))
+
+    result = CartesianWebTeleop(gateway, config, step_m=0.004).step(
+        session.session_id, session.token, [1, 0, 0]
+    )
+    assert result.ik_error_m < config.ik.reachability_position_tolerance_m
+    with pytest.raises(SafetyViolation, match="direct joint and code control are disabled"):
+        gateway.teleop_step(session.session_id, session.token, 1, 1)
 
 
 def test_soarm_without_config_stays_not_ready() -> None:

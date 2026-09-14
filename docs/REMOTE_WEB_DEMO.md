@@ -18,25 +18,31 @@ abra `/dev/ttyACM0`. Este perfil usa la calibración propia del brazo y los
 límites de `teleop_so100_real.yaml`; no uses el perfil de depuración ni el
 perfil temporal de commissioning para una demo remota.
 
-`ROBOT_PROFILE_PATH` sigue siendo obligatorio para que Cube no arranque sin un
-perfil físico explícito. Debe ser un perfil de rangos medidos para este brazo
-(puedes partir de `configs/cube/calibration.example.yaml` y guardarlo fuera de
-Git). La teleoperación cartesiana, en cambio, valida la factibilidad contra el
-modelo MuJoCo/URDF y el horizonte físico por comando; no reutiliza una ventana
-de commissioning de ±grados como si fuese un rango operativo.
+Si ya existe un perfil operativo de rangos medidos para este brazo, usa
+`ROBOT_PROFILE_PATH`. Si aún no existe, el nodo puede arrancar **sólo** con
+`CARTESIAN_TELEOP_ENABLED=true`: en ese modo quedan bloqueados el código y los
+movimientos articulares directos. La teleoperación de flechas valida la
+factibilidad contra el modelo MuJoCo/URDF y el horizonte físico por comando;
+no reutiliza una ventana de commissioning de ±grados como si fuese un rango
+operativo.
 
 ```bash
 cd /home/mbrq/NONHUMAN/HUMANOID_FULLSTACK/R_LINK/r-link-node
 
 ROBOT_BACKEND=soarm \
 SOARM_CONFIG_PATH="$PWD/configs/so100_real.yaml" \
-ROBOT_PROFILE_PATH="/RUTA/PRIVADA/soarm-001-operating-profile.yaml" \
 TELEOP_CONFIG_PATH="$PWD/configs/teleop_so100_real.yaml" \
 CARTESIAN_TELEOP_ENABLED=true \
 CARTESIAN_STEP_M=0.004 \
 MAX_COMMAND_DELTA=5.0 \
 ALLOWED_ORIGINS="https://lab.r-link.site,https://r-link.site" \
 uv run --extra real --extra web r-link-cube --host 127.0.0.1 --port 8000
+```
+
+Cuando tengas el perfil medido, añádelo al mismo comando:
+
+```bash
+ROBOT_PROFILE_PATH="/RUTA/PRIVADA/soarm-001-operating-profile.yaml"
 ```
 
 `CARTESIAN_STEP_M=0.004` significa 4 mm por pulsación. No subas

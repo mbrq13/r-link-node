@@ -85,7 +85,13 @@ class CubeRuntime:
     def ready(self) -> bool:
         return (
             self.readiness_reason is None
-            and self.calibration is not None
+            and (
+                self.calibration is not None
+                or (
+                    self.settings.robot_backend == "soarm"
+                    and self.settings.cartesian_teleop_enabled
+                )
+            )
             and self.gateway is not None
             and self.watchdog is not None
             and self.robot.is_connected()
@@ -131,6 +137,7 @@ class CubeRuntime:
             "calibration_profile": None
             if self.calibration is None
             else self.calibration.profile_id,
+            "direct_joint_and_code_enabled": self.calibration is not None,
             "watchdog": {
                 "active": self.watchdog is not None,
                 "healthy": self.watchdog is not None and self.watchdog.healthy,
@@ -164,14 +171,25 @@ class CubeRuntime:
         try:
             if self.settings.robot_backend == "soarm" and self.settings.soarm_config_path is None:
                 raise RuntimeError("SOARM_CONFIG_PATH is required for ROBOT_BACKEND=soarm")
-            if self.calibration is None:
+            cartesian_only_physical = (
+                self.settings.robot_backend == "soarm"
+                and self.settings.cartesian_teleop_enabled
+                and self.calibration is None
+            )
+            if self.calibration is None and not cartesian_only_physical:
                 raise RuntimeError("a valid calibration profile is required")
             log.info("ROBOT BACKEND %s", self.settings.robot_backend.upper())
             self.robot.connect()
             if self.settings.sim_viewer_enabled and isinstance(self.robot, SimRobot):
                 self.robot.launch_viewer()
                 log.info("SIM VIEWER ACTIVE")
-            log.info("CALIBRATION LOADED profile=%s", self.calibration.profile_id)
+            if self.calibration is not None:
+                log.info("CALIBRATION LOADED profile=%s", self.calibration.profile_id)
+            else:
+                log.warning(
+                    "PHYSICAL CARTESIAN-WEB-ONLY MODE: direct joints and code are disabled; "
+                    "URDF IK, workspace, and driver horizon remain active"
+                )
             self.watchdog = Watchdog(self.settings.watchdog_timeout_s, self._watchdog_timeout)
             log.info("WATCHDOG ACTIVE timeout_ms=%s", self.settings.watchdog_timeout_s * 1000)
             self.gateway = SafetyGateway(
@@ -199,7 +217,7 @@ class CubeRuntime:
             log.info(
                 "NODE READY backend=%s calibration=%s",
                 self.settings.robot_backend,
-                self.calibration.profile_id,
+                None if self.calibration is None else self.calibration.profile_id,
             )
         except Exception as exc:
             self.readiness_reason = f"{type(exc).__name__}: {exc}"
@@ -473,7 +491,10 @@ def _require_gateway(runtime: CubeRuntime, session_id: str, token: str) -> Safet
 
 def _validator(runtime: CubeRuntime) -> RestrictedProgramValidator:
     if runtime.calibration is None or runtime.gateway is None:
-        raise RuntimeError("node is not ready")
+        raise SafetyViolation(
+            "restricted code requires a measured physical operating profile; "
+            "this node currently permits Cartesian web teleop only"
+        )
     return RestrictedProgramValidator(
         runtime.calibration,
         runtime.gateway.config,
