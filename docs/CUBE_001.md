@@ -4,7 +4,7 @@
 
 ```
 Browser UI / REST / WebSocket
-        -> SessionManager + TeleopController or SafeCodeRunner
+        -> SessionManager + CartesianWebTeleop or SafeCodeRunner
         -> SafetyGateway
         -> RobotInterface (SimRobot | MockRobot | SOARMRobot)
         -> MuJoCo or the SO-100 serial backend
@@ -16,8 +16,11 @@ and no global STOP. It validates the selected joint, calibrated safe range, and
 maximum per-command delta. Teleop halts at a boundary; it does not invent a
 reachable point or silently clamp a code command.
 
-The legacy desktop `r-link-teleop` command remains available for local
-development. The public Cube server uses the control path above.
+The browser arrows are Cartesian, not raw joint buttons: a finite XYZ request
+is evaluated by MuJoCo IK with free orientation, then the complete vector is
+checked by the gateway before one backend call. This reuses the same model
+limits that validate the desktop teleop. The legacy `r-link-teleop` command
+remains available for local development.
 
 ## Runtime modes
 

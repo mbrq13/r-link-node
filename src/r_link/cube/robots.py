@@ -41,6 +41,13 @@ class RobotInterface(ABC):
     def move_joint(self, joint: int, target_deg: float) -> CubeRobotState: ...
 
     @abstractmethod
+    def move_joints(self, target_deg: np.ndarray) -> CubeRobotState:
+        """Apply one coherent arm target, rather than a sequence of joint jogs."""
+
+    @abstractmethod
+    def set_gripper(self, opening: float) -> CubeRobotState: ...
+
+    @abstractmethod
     def open_gripper(self) -> CubeRobotState: ...
 
     @abstractmethod
@@ -143,7 +150,16 @@ class SimRobot(RobotInterface):
             self._apply_and_settle(JointCommand(0.0, target, state.gripper_opening))
             return self._cube_state()
 
-    def _set_gripper(self, opening: float) -> CubeRobotState:
+    def move_joints(self, target_deg: np.ndarray) -> CubeRobotState:
+        with self._lock:
+            state = self._require_backend().state()
+            target = np.asarray(target_deg, dtype=float)
+            if target.shape != state.q.shape:
+                raise ValueError("joint target does not match the arm")
+            self._apply_and_settle(JointCommand(0.0, np.deg2rad(target), state.gripper_opening))
+            return self._cube_state()
+
+    def set_gripper(self, opening: float) -> CubeRobotState:
         with self._lock:
             backend = self._require_backend()
             state = backend.state()
@@ -151,10 +167,10 @@ class SimRobot(RobotInterface):
             return self._cube_state()
 
     def open_gripper(self) -> CubeRobotState:
-        return self._set_gripper(1.0)
+        return self.set_gripper(1.0)
 
     def close_gripper(self) -> CubeRobotState:
-        return self._set_gripper(0.0)
+        return self.set_gripper(0.0)
 
     def stop(self) -> CubeRobotState:
         with self._lock:
@@ -230,15 +246,24 @@ class MockRobot(RobotInterface):
         self.commands.append(CommandEvent("MOVE", f"joint={joint} target={target_deg:g}"))
         return self._state()
 
-    def open_gripper(self) -> CubeRobotState:
-        self.gripper_opening = 1.0
-        self.commands.append(CommandEvent("GRIPPER", "OPEN"))
+    def move_joints(self, target_deg: np.ndarray) -> CubeRobotState:
+        target = np.asarray(target_deg, dtype=float)
+        if target.shape != self.positions.shape:
+            raise ValueError("joint target does not match the arm")
+        self.positions[:] = target
+        self.commands.append(CommandEvent("MOVE_ALL", "cartesian IK solution"))
         return self._state()
 
-    def close_gripper(self) -> CubeRobotState:
-        self.gripper_opening = 0.0
-        self.commands.append(CommandEvent("GRIPPER", "CLOSE"))
+    def set_gripper(self, opening: float) -> CubeRobotState:
+        self.gripper_opening = float(np.clip(opening, 0.0, 1.0))
+        self.commands.append(CommandEvent("GRIPPER", f"opening={self.gripper_opening:g}"))
         return self._state()
+
+    def open_gripper(self) -> CubeRobotState:
+        return self.set_gripper(1.0)
+
+    def close_gripper(self) -> CubeRobotState:
+        return self.set_gripper(0.0)
 
     def stop(self) -> CubeRobotState:
         self.commands.append(CommandEvent("STOP", ""))
@@ -312,13 +337,22 @@ class SOARMRobot(RobotInterface):
         backend.apply(JointCommand(0.0, target, state.gripper_opening))
         return self._state()
 
+    def move_joints(self, target_deg: np.ndarray) -> CubeRobotState:
+        backend = self._require_backend()
+        state = backend.state()
+        target = np.asarray(target_deg, dtype=float)
+        if target.shape != state.q.shape:
+            raise ValueError("joint target does not match the arm")
+        backend.apply(JointCommand(0.0, np.deg2rad(target), state.gripper_opening))
+        return self._state()
+
     def open_gripper(self) -> CubeRobotState:
-        return self._set_gripper(1.0)
+        return self.set_gripper(1.0)
 
     def close_gripper(self) -> CubeRobotState:
-        return self._set_gripper(0.0)
+        return self.set_gripper(0.0)
 
-    def _set_gripper(self, opening: float) -> CubeRobotState:
+    def set_gripper(self, opening: float) -> CubeRobotState:
         backend = self._require_backend()
         state = backend.state()
         backend.apply(JointCommand(0.0, state.q, opening))

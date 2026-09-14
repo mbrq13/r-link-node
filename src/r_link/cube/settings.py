@@ -43,6 +43,11 @@ class CubeSettings:
     node_id: str
     node_name: str
     teleop_config_path: Path
+    # Disabled by default for an exposed physical node.  Turning this on is an
+    # explicit operator decision after Cloudflare Access and the local cell
+    # have been verified.
+    cartesian_teleop_enabled: bool = False
+    cartesian_step_m: float = 0.004
 
     @classmethod
     def from_env(cls) -> CubeSettings:
@@ -85,4 +90,6 @@ class CubeSettings:
             teleop_config_path=Path(
                 os.getenv("TELEOP_CONFIG_PATH", str(DEFAULT_CONFIG_PATH))
             ).resolve(),
+            cartesian_teleop_enabled=_bool("CARTESIAN_TELEOP_ENABLED", False),
+            cartesian_step_m=_positive_float("CARTESIAN_STEP_M", 0.004),
         )

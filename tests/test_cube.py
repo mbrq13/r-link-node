@@ -156,6 +156,27 @@ def test_api_session_websocket_stop_and_static_frontend() -> None:
         assert client.post("/api/session/end", json=session).status_code == 200
 
 
+def test_cartesian_web_step_uses_ik_and_returns_feedback() -> None:
+    settings = CubeSettings(**{**cube_settings().__dict__, "cartesian_teleop_enabled": True})
+    with TestClient(create_app(settings)) as client:
+        session = client.post("/api/session/start").json()
+        with client.websocket_connect(
+            f"/ws/session/{session['session_id']}?token={session['token']}"
+        ) as socket:
+            assert socket.receive_json()["type"] == "connected"
+            socket.send_json({"type": "cartesian_step", "direction": [1, 0, 0]})
+            response = socket.receive_json()
+            assert response["type"] == "robot_state"
+            assert response["teleop"]["ik_error_mm"] < 2.5
+            assert response["state"]["joints"] != {
+                "shoulder_pan": 0.0,
+                "shoulder_lift": 0.0,
+                "elbow_flex": 0.0,
+                "wrist_flex": 0.0,
+                "wrist_roll": 0.0,
+            }
+
+
 def test_soarm_without_config_stays_not_ready() -> None:
     settings = cube_settings()
     settings = CubeSettings(**{**settings.__dict__, "robot_backend": "soarm"})

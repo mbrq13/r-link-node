@@ -35,7 +35,7 @@ from r_link.cube.gateway import GatewayConfig, SafetyGateway, SafetyViolation
 from r_link.cube.robots import MockRobot, RobotInterface, SimRobot, SOARMRobot
 from r_link.cube.session import SessionError, SessionManager
 from r_link.cube.settings import CubeSettings
-from r_link.cube.teleop import TeleopController
+from r_link.cube.teleop import CartesianWebTeleop, TeleopController
 from r_link.cube.watchdog import Watchdog
 
 log = logging.getLogger("r_link.cube")
@@ -75,6 +75,7 @@ class CubeRuntime:
     watchdog: Watchdog | None = None
     camera: CameraService | None = None
     teleop: TeleopController | None = None
+    cartesian_teleop: CartesianWebTeleop | None = None
     active_runner: SafeCodeRunner | None = None
     active_task: asyncio.Task[None] | None = None
     preflights: dict[str, StoredPreflight] = field(default_factory=dict)
@@ -120,6 +121,12 @@ class CubeRuntime:
                 ],
             },
             "robot_connected": self.robot.is_connected(),
+            "cartesian_teleop": {
+                "enabled": self.cartesian_teleop is not None,
+                "step_m": None
+                if self.cartesian_teleop is None
+                else self.cartesian_teleop.step_m,
+            },
             "calibration_loaded": self.calibration is not None,
             "calibration_profile": None
             if self.calibration is None
@@ -178,6 +185,13 @@ class CubeRuntime:
                 ),
             )
             self.teleop = TeleopController(self.gateway)
+            if self.settings.cartesian_teleop_enabled:
+                self.cartesian_teleop = CartesianWebTeleop(
+                    self.gateway,
+                    self.app_config,
+                    step_m=self.settings.cartesian_step_m,
+                )
+                log.info("CARTESIAN WEB TELEOP ENABLED step_mm=%.1f", self.settings.cartesian_step_m * 1000)
             self.camera = CameraService(self.settings.camera_enabled, self.settings.camera_url)
             self.camera.start()
             log.info("CAMERA %s", self.camera.status)
@@ -493,6 +507,29 @@ async def _handle_ws_message(
                 raise RuntimeError("teleop unavailable")
             state = runtime.teleop.keyup(
                 session_id, token, joint=int(message["joint"]), direction=int(message["direction"])
+            )
+            return {"type": "robot_state", "state": state.as_dict()}
+        if kind == "cartesian_step":
+            if runtime.cartesian_teleop is None:
+                raise SafetyViolation(
+                    "Cartesian web teleop is disabled; set CARTESIAN_TELEOP_ENABLED=true "
+                    "only after protecting the node with Cloudflare Access"
+                )
+            result = runtime.cartesian_teleop.step(session_id, token, message.get("direction"))
+            log.info(
+                "CARTESIAN WEB STEP session=%s requested_m=%s ik_error_mm=%.2f",
+                session_id,
+                np.array2string(result.requested_position_m, precision=4),
+                result.ik_error_m * 1000,
+            )
+            return {"type": "robot_state", "state": result.state.as_dict(), "teleop": result.as_dict()}
+        if kind == "gripper_step":
+            direction = int(message["direction"])
+            state = gateway.gripper_step(
+                session_id,
+                token,
+                direction,
+                step_fraction=runtime.app_config.motion.gripper_step_fraction,
             )
             return {"type": "robot_state", "state": state.as_dict()}
         if kind == "gripper_open":

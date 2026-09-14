@@ -116,6 +116,52 @@ class SafetyGateway:
             return state
         return self.move_joint(session_id, token, joint, target, source="teleop")
 
+    def move_joint_targets(
+        self,
+        session_id: str,
+        token: str,
+        target_deg: object,
+        *,
+        source: str,
+    ) -> CubeRobotState:
+        """Accept a complete IK solution only after an independent delta check.
+
+        The Cartesian path deliberately uses the MuJoCo URDF ranges and IK
+        reachability check, rather than the commissioning-only per-joint
+        envelope.  It still cannot bypass session ownership, watchdog,
+        connection state, or the per-command physical horizon.
+        """
+
+        del source
+        self._authorize(session_id, token)
+        import numpy as np
+
+        target = np.asarray(target_deg, dtype=float)
+        state = self.robot.get_state()
+        current = state.joint_positions_deg
+        if target.shape != current.shape or not np.all(np.isfinite(target)):
+            raise SafetyViolation("IK joint target does not match robot state")
+        delta = target - current
+        if np.any(np.abs(delta) > self.config.max_command_delta_deg):
+            largest = float(np.max(np.abs(delta)))
+            raise SafetyViolation(
+                f"IK solution requires {largest:.2f}° in one command; "
+                f"limit is {self.config.max_command_delta_deg:g}°"
+            )
+        self.last_command_at_s = time.monotonic()
+        return self.robot.move_joints(target)
+
+    def gripper_step(
+        self, session_id: str, token: str, direction: int, *, step_fraction: float
+    ) -> CubeRobotState:
+        if direction not in {-1, 1}:
+            raise SafetyViolation("gripper direction must be -1 or 1")
+        self._authorize(session_id, token)
+        state = self.robot.get_state()
+        target = float(min(1.0, max(0.0, state.gripper_opening + direction * step_fraction)))
+        self.last_command_at_s = time.monotonic()
+        return self.robot.set_gripper(target)
+
     def open_gripper(self, session_id: str, token: str) -> CubeRobotState:
         self._authorize(session_id, token)
         return self.robot.open_gripper()
