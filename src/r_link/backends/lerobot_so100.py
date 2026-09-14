@@ -293,8 +293,27 @@ class LerobotSO100Backend:
                 raise ConnectionError(
                     "SO-ARM did not confirm torque enabled for " + ", ".join(disabled)
                 )
+            # Feetech STS controllers can retain the RAM Goal_Position written
+            # while torque was off without starting a trajectory when torque
+            # becomes enabled. Re-issue the *already clipped and read-back
+            # verified* action after arming. This mirrors LeRobot's normal
+            # connect() -> send_action() order without ever energising a stale
+            # target left by an earlier process.
+            post_arm_action = self.robot.send_action(sent_action)
+            post_arm_goal = self.robot.bus.sync_read(
+                "Goal_Position", normalize=True, num_retry=self.torque_enable_retries
+            )
+            post_arm_mismatches = goal_readback_mismatches(post_arm_action, post_arm_goal)
+            if post_arm_mismatches:
+                raise ConnectionError(
+                    "SO-ARM post-arm Goal_Position readback does not match the target: "
+                    + repr(post_arm_mismatches)
+                )
             self._motion_armed = True
-            log.info("SO-ARM TORQUE CONFIRMED enabled=%s", sorted(torque))
+            log.info(
+                "SO-ARM TORQUE CONFIRMED enabled=%s; fresh post-arm goal trigger confirmed",
+                sorted(torque),
+            )
         log.info(
             "SO-ARM ACTION SENT model_deg=%s driver_targets_deg=%s sent=%s",
             np.round(model_deg, 3).tolist(),

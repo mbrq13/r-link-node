@@ -126,6 +126,18 @@ def main(argv: list[str] | None = None) -> int:
         enabled = True
         if int(bus.read("Torque_Enable", name, normalize=False, num_retry=2)) != 1:
             raise RuntimeError(f"{name} did not confirm Torque_Enable=1")
+        # STS controllers may need a Goal_Position write after torque becomes
+        # enabled to begin the trajectory. The first write above is still
+        # essential: it makes enabling torque safe. This second, identical
+        # write is the motion trigger and remains within the checked range.
+        bus.write("Goal_Position", name, target_deg, num_retry=2)
+        triggered_deg = float(bus.read("Goal_Position", name, num_retry=2))
+        if abs(triggered_deg - target_deg) > 0.15:
+            raise RuntimeError(
+                f"post-arm Goal_Position readback mismatch: wanted {target_deg:.3f}°, "
+                f"got {triggered_deg:.3f}°"
+            )
+        print("Torque confirmed; post-arm Goal_Position trigger confirmed.")
         time.sleep(args.settle_s)
         present_deg = float(bus.read("Present_Position", name, num_retry=2))
         present_raw = int(bus.read("Present_Position", name, normalize=False, num_retry=2))
