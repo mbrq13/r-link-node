@@ -158,7 +158,11 @@ def teleop_main(argv: list[str] | None = None) -> int:
     state = backend.state()
     controller = CartesianController(config, start_armed=args.backend == "mujoco")
     controller.initialize(state)
-    if args.headless and args.steps == 0 and args.duration_s == 0:
+    # A headless MuJoCo invocation without an interactive terminal is useful
+    # for a finite smoke test.  A real arm, however, is intentionally
+    # headless and must remain available until the operator presses Q/Esc;
+    # ending after four seconds made it impossible to arm and teleoperate.
+    if args.backend == "mujoco" and args.headless and args.steps == 0 and args.duration_s == 0:
         args.steps = max(120, len(script) + 90)
 
     mirror = None
