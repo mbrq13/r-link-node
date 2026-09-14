@@ -51,6 +51,17 @@ driver de cada servo. El nodo debe mostrar `CARTESIAN WEB TELEOP ENABLED` y
 `NODE READY`; comprueba localmente `curl http://127.0.0.1:8000/health` antes de
 abrir el túnel.
 
+Para reproducir el perfil físico de depuración que fue validado localmente,
+pero conservar sólo el suelo de Z como borde de workspace, sustituye en el
+comando anterior:
+
+```bash
+TELEOP_CONFIG_PATH="$PWD/configs/teleop_so100_web_physical_demo.yaml"
+```
+
+Es un perfil de demostración consciente: no quita los límites URDF ni el
+horizonte físico por servo. No lo uses con el brazo sin supervisión física.
+
 ## Cloudflare Tunnel y Access
 
 1. En Cloudflare Zero Trust, crea una aplicación **Self-hosted** para
