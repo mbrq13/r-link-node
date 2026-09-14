@@ -466,6 +466,12 @@ def create_app(settings: CubeSettings | None = None) -> FastAPI:
             return
         await websocket.accept()
         runtime.sockets.setdefault(session_id, set()).add(websocket)
+        # The authenticated socket itself proves the operator is present.  On
+        # a remote tunnel, the REST start -> WSS upgrade can consume most of a
+        # short watchdog window before the browser's first periodic heartbeat.
+        # Refresh here without weakening the timeout after a disconnect.
+        if runtime.watchdog is not None:
+            runtime.watchdog.heartbeat(session_id)
         await websocket.send_json({"type": "connected", "node": runtime.node_status()})
         try:
             while True:
