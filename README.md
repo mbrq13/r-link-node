@@ -1,45 +1,45 @@
 # R//LINK Node
 
-**Control remoto supervisado para robots físicos.** R//LINK conecta una interfaz web con un nodo instalado junto al robot. El primer nodo, **Cube #001**, controla un SO-ARM y publica estado, teleoperación cartesiana y ejecución restringida de programas. El mismo código puede funcionar con MuJoCo, un backend simulado para pruebas o el brazo físico mediante LeRobot/Feetech.
+**Supervised remote control for physical robots.** R//LINK connects a web interface to a node running beside a robot. The first node, **Cube #001**, controls a SO-ARM and exposes status, Cartesian teleoperation, and restricted program execution. The same runtime supports MuJoCo, a deterministic mock backend, and a physical arm through LeRobot/Feetech.
 
-La interfaz pública y el panel de operación están en [r-link-web](https://github.com/mbrq13/r-link-web). Este repositorio contiene el runtime del nodo, la API, los límites de movimiento y las instrucciones para preparar el hardware.
+The public site and operator cockpit live in [r-link-web](https://github.com/mbrq13/r-link-web). This repository contains the node runtime, API, motion limits, and hardware setup guides.
 
-![Flujo de control de R//LINK Node](docs/assets/control-plane.svg)
+![R//LINK Node control flow](docs/assets/control-plane.svg)
 
-## En funcionamiento
+## Physical operation
 
-[![Sesión de teleoperación de Cube #001](https://raw.githubusercontent.com/mbrq13/r-link-web/main/docs/assets/live-cockpit.jpg)](https://github.com/mbrq13/r-link-web/blob/main/docs/media/r-link-demo.mp4)
+[![Animated preview of Cube #001 remote teleoperation](https://raw.githubusercontent.com/mbrq13/r-link-web/main/docs/assets/teleoperation-preview.gif)](https://r-link.site/demo.html)
 
-[Ver el video de la operación remota](https://github.com/mbrq13/r-link-web/blob/main/docs/media/r-link-demo.mp4) · [Abrir la web](https://github.com/mbrq13/r-link-web)
+**[Watch the full operation video](https://r-link.site/demo.html)** · [Explore the web interface](https://github.com/mbrq13/r-link-web)
 
-El video muestra una sesión real desde un teléfono: cámara del espacio de trabajo, controles XYZ y gripper, estado del nodo y botón de parada. Es una demostración de Cube #001, no una promesa de acceso público a otros robots.
+The recording shows a real session from a phone: workspace camera, XYZ and gripper controls, node status, and a visible stop action. Cube #001 is the first operated node; the repository does not claim a public fleet of robots.
 
-## Cómo funciona
+## How it works
 
 ```mermaid
 flowchart LR
-    A[Operador en R//LINK Web] -->|HTTPS: estado y sesión| B[API del nodo]
-    A -->|WebSocket: heartbeat y comandos| B
-    C[Cámara MJPEG] -->|Video de observación| A
-    B --> D[Sesión única y watchdog]
+    A[Operator in R//LINK Web] -->|HTTPS: status and session| B[Node API]
+    A -->|WebSocket: heartbeat and commands| B
+    C[MJPEG camera] -->|Observation video| A
+    B --> D[Single session and watchdog]
     D --> E[SafetyGateway]
-    E --> F[IK y límites de movimiento]
-    F --> G[MuJoCo / mock / SO-ARM físico]
-    G -->|Estado medido| B
-    B -->|Programa restringido| H[Validación y preflight en MuJoCo]
-    H -->|Ejecución autorizada| E
+    E --> F[IK and motion limits]
+    F --> G[MuJoCo / mock / physical SO-ARM]
+    G -->|Measured state| B
+    B -->|Restricted program| H[Validation and MuJoCo preflight]
+    H -->|Authorized execution| E
 ```
 
-- **Control:** el navegador solicita pasos cartesianos finitos; el nodo calcula IK, comprueba límites y envía los objetivos articulares. El navegador no escribe en el bus de servos.
-- **Sesión:** solo un operador controla el nodo a la vez. La pérdida del WebSocket o de los heartbeats, STOP y el cierre de sesión detienen el movimiento mediante `SafetyGateway`.
-- **Código:** se acepta un conjunto pequeño de llamadas `robot.*` y `sleep()`. Antes de ejecutarlo en el brazo físico se valida, se prueba en MuJoCo y se exige confirmación explícita.
-- **Video:** la cámara se publica por separado; su disponibilidad se muestra en la web y no otorga autoridad de movimiento.
+- **Motion:** the browser requests finite Cartesian steps. The node solves IK, checks motion limits, and sends joint targets. The browser never writes to the servo bus.
+- **Session:** one operator controls the node at a time. WebSocket loss, missed heartbeats, STOP, or session end stop motion through `SafetyGateway`.
+- **Code:** only a small set of `robot.*` calls and `sleep()` is accepted. Physical execution requires validation, a MuJoCo preflight, and explicit confirmation.
+- **Video:** the camera is published separately. Camera availability is visible in the web interface and does not grant motion authority.
 
-Consulta el [modelo operativo y de seguridad](docs/CUBE_001.md) y el [contrato de la API](docs/API_CONTRACT.md) para los detalles.
+Read the [operating and safety model](docs/CUBE_001.md) and [API contract](docs/API_CONTRACT.md) for implementation details.
 
-## Inicio rápido: nodo y web en simulación
+## Quick start: node and web in simulation
 
-Requisitos: Python 3.10 o superior, [`uv`](https://docs.astral.sh/uv/) y un navegador. Para la interfaz también se necesita el repositorio web hermano.
+Requirements: Python 3.10 or newer, [`uv`](https://docs.astral.sh/uv/), and a browser. The web interface needs the sibling repository.
 
 ```bash
 git clone https://github.com/mbrq13/r-link-node.git
@@ -50,7 +50,7 @@ cp .env.example .env
 scripts/start-cube.sh
 ```
 
-En otra terminal, desde el directorio que contiene ambos repositorios:
+In another terminal, from the directory containing both repositories:
 
 ```bash
 cd r-link-web
@@ -60,49 +60,49 @@ scripts/prepare-frontend-config.sh
 scripts/start-frontend-dev.sh
 ```
 
-Abre `http://127.0.0.1:3000`; comprueba el nodo en `http://127.0.0.1:8000/health`. `ROBOT_BACKEND=sim` es el valor inicial. Para ver la misma simulación que recibe los comandos web, activa `SIM_VIEWER_ENABLED=true` en `.env` antes de arrancar el nodo. El comando de teclado que sigue usa **otro proceso** de MuJoCo.
+Open `http://127.0.0.1:3000` and check node health at `http://127.0.0.1:8000/health`. The default `ROBOT_BACKEND=sim` runs MuJoCo. To see the same simulation instance controlled by the browser, set `SIM_VIEWER_ENABLED=true` in `.env` before starting the node. The keyboard command below starts a **separate** MuJoCo process.
 
-## Teleoperación local con teclado
+## Local keyboard teleoperation
 
 ```bash
 uv run r-link-teleop
 ```
 
-| Teclas | Acción |
+| Keys | Action |
 | --- | --- |
-| `W/S`, `A/D`, `R/F` | Desplazar el TCP en X, Y y Z |
-| `U/M`, `I/K`, `J/L` | Ajustar roll, pitch y yaw |
-| `O/P` | Abrir y cerrar el gripper |
-| `T` | Modo de precisión |
-| `Space`, `Esc`, `N` | Hold, parada lógica y rearme |
-| `H`, `Q` | Volver a home y salir |
+| `W/S`, `A/D`, `R/F` | Move the TCP along X, Y, and Z |
+| `U/M`, `I/K`, `J/L` | Adjust roll, pitch, and yaw |
+| `O/P` | Open and close the gripper |
+| `T` | Toggle precision mode |
+| `Space`, `Esc`, `N` | Hold, logical emergency stop, and rearm |
+| `H`, `Q` | Return home and quit |
 
-El controlador limita el workspace, las articulaciones, la velocidad y la aceleración. La IK da prioridad a la posición XYZ porque el SO-100 dispone de cinco grados de libertad. Para observar estados en Viser o registrar un episodio CSV:
+The controller enforces workspace, joint, speed, and acceleration limits. Its IK prioritizes XYZ because the SO-100 arm has five degrees of freedom. To inspect state in Viser or record a CSV episode:
 
 ```bash
 uv run --extra viser r-link-teleop --viser --viser-port 8080
 uv run r-link-teleop --record outputs/episode_001.csv
 ```
 
-## Brazo físico y despliegue remoto
+## Physical arm and remote deployment
 
-El backend `soarm` requiere configuración del puerto serie y un paro físico accesible. El movimiento articular directo y el código sobre el robot exigen un perfil de rangos medidos; la teleoperación cartesiana puede habilitarse por separado con los límites del modelo y el horizonte físico por comando. El nodo se ejecuta localmente; para acceso remoto se usa Cloudflare Tunnel y una política de Access. Sigue estas guías en orden:
+The `soarm` backend needs a serial port configuration and an accessible physical stop. Direct joint motion and physical code execution require measured joint ranges. Cartesian only operation can be enabled separately with model limits and a per command physical horizon. The node stays on the robot host; Cloudflare Tunnel and Access provide a protected remote route. Follow these guides in order:
 
-1. [IDs y preparación de servos](docs/SERVO_IDS_SO100.md) y [configuración del SO-100 real](docs/REAL_SO100.md).
-2. [Teleoperación web física](docs/REMOTE_WEB_DEMO.md) y [cámara MJPEG](docs/CAMERA_MJPEG.md).
-3. [Ejecución en LattePanda](docs/LATTEPANDA_RUNBOOK.md) y [túnel](cloudflare/README.md).
+1. [Servo IDs and preparation](docs/SERVO_IDS_SO100.md) and [physical SO-100 setup](docs/REAL_SO100.md).
+2. [Remote web operation](docs/REMOTE_WEB_DEMO.md) and [MJPEG camera](docs/CAMERA_MJPEG.md).
+3. [LattePanda runbook](docs/LATTEPANDA_RUNBOOK.md) and [tunnel setup](cloudflare/README.md).
 
-`ROBOT_BACKEND=soarm` no usa límites inventados si falta la calibración. El modo cartesiano físico requiere `CARTESIAN_TELEOP_ENABLED=true` después de proteger el acceso al nodo.
+`ROBOT_BACKEND=soarm` never invents joint limits when calibration is missing. Physical Cartesian teleoperation requires `CARTESIAN_TELEOP_ENABLED=true` after the node endpoint is protected.
 
-## Desarrollo y documentación
+## Development and documentation
 
 ```bash
 bash scripts/check.sh
 ```
 
-Ese comando ejecuta lint, pruebas, validación de activos y una sesión headless reproducible. Los modelos y meshes necesarios están incluidos en `assets/vendor/so101/` con su [procedencia y licencia](assets/README.md).
+This runs lint, tests, asset validation, and a reproducible headless MuJoCo session. The required model and meshes are included in `assets/vendor/so101/`, with [provenance and license details](assets/README.md).
 
-- [Arquitectura del controlador local](docs/ARCHITECTURE.md)
-- [Modelo operativo de Cube #001](docs/CUBE_001.md)
-- [Contrato REST y WebSocket](docs/API_CONTRACT.md)
-- [Investigación y referencias técnicas](docs/STATE_OF_ART.md)
+- [Local controller architecture](docs/ARCHITECTURE.md)
+- [Cube #001 operating model](docs/CUBE_001.md)
+- [REST and WebSocket contract](docs/API_CONTRACT.md)
+- [Technical research and references](docs/STATE_OF_ART.md)

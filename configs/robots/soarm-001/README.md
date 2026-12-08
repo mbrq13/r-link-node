@@ -1,26 +1,17 @@
-# Perfil físico — Cube #001 (`soarm-001`)
+# Physical profile: Cube #001 (`soarm-001`)
 
-Este directorio identifica **un único SO-ARM**. Sus motores usan la cadena
-Feetech a 1,000,000 baud con IDs `1, 2, 3, 4, 5, 6`, según la verificación de
-ensamblaje del 2026-09-13.
+This directory identifies **one specific SO-ARM**. Its motors use a Feetech bus at 1,000,000 baud with IDs `1, 2, 3, 4, 5, 6`, as verified during assembly on 2026-09-13.
 
-## Contenido esperado
+## Calibration artifact
 
-Después de una calibración satisfactoria con LeRobot se generará:
+Successful LeRobot calibration generates:
 
 ```text
 lerobot/soarm-001.json
 ```
 
-Ese archivo contiene los offsets/homing y parámetros por motor de este brazo.
-Se puede guardar en este repositorio privado **sólo** después de comprobar que
-fue producido con esta cadena, este ID lógico y el puerto correcto. No se debe
-copiar a otro SO-100/101.
+This file contains homing offsets and per motor settings for this arm. Commit it only after confirming that it belongs to this physical chain and logical ID. Do not copy it to another SO-100/101.
 
-La envolvente segura de R//LINK no se infiere automáticamente de ese JSON:
-debe medirse y revisarse aparte en `configs/cube/so100_calibration.yaml` antes
-de habilitar movimiento real.
+R//LINK does not infer its safe motion envelope from that JSON. Measure and review the safe ranges separately in `configs/cube/so100_calibration.yaml` before enabling physical movement.
 
-`mujoco_mapping.yaml` contiene la conversión de ángulos calibrados de este
-brazo al cero mecánico del modelo MJCF. Fue validada por comparación visual
-read-only; no equivale a límites físicos seguros ni autoriza movimiento real.
+`mujoco_mapping.yaml` converts this arm's calibrated angles to the MJCF model's mechanical zero. It was checked by read only visual comparison. It is not a set of physical safe limits and does not authorize movement.

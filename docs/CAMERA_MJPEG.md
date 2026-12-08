@@ -1,34 +1,27 @@
-# Cámara remota — Cube #001
+# Remote camera: Cube #001
 
-La primera etapa de video de R//LINK usa MJPEG. Es apropiada para una demo:
-es directa, compatible con el navegador y está desacoplada por completo del
-proceso que controla el SO-100. No sustituye WebRTC de baja latencia.
+The current R//LINK video path uses MJPEG. It is straightforward, browser compatible, and separate from the SO-100 control process. It does not replace a low latency WebRTC stream.
 
-El servidor entrega el tipo HTTP correcto para un stream de imágenes:
-`multipart/x-mixed-replace`. No es un archivo de video descargable; queda
-abierto y se actualiza dentro de la pestaña o del panel del Lab.
+The server returns `multipart/x-mixed-replace`: an open stream of images that updates in the browser. It is not a downloadable recording.
 
-En este host se detectó una Logitech C920 en `/dev/video2`. El script publica
-la cámara únicamente en loopback:
+A Logitech C920 was detected on `/dev/video2` on the original host. Find the device path on your own machine before starting the publisher. The script binds the camera only to loopback:
 
 ```bash
-cd /home/mbrq/NONHUMAN/HUMANOID_FULLSTACK/R_LINK/r-link-node
-./scripts/start_c920_mjpeg_stream.sh
+cd r-link-node
+CAMERA_DEVICE=/dev/video2 scripts/start_c920_mjpeg_stream.sh
 ```
 
-Comprueba el estado **localmente** antes de exponerla:
+Check local health before exposing it:
 
 ```bash
 curl http://127.0.0.1:8081/health
 ```
 
-El proceso de cámara no abre `/dev/ttyACM0`; puede detenerse con `Ctrl+C` sin
-alterar el nodo del robot.
+The camera process does not open the servo bus. You can stop it with `Ctrl+C` without stopping the robot node.
 
-## Cloudflare Tunnel y Access
+## Cloudflare Tunnel and Access
 
-Añade una segunda regla al archivo privado de configuración del túnel. No
-abras el puerto 8081 en el router.
+Add a second ingress rule to the private tunnel configuration. Do not open port 8081 on the router.
 
 ```yaml
 ingress:
@@ -39,49 +32,39 @@ ingress:
   - service: http_status:404
 ```
 
-Después crea el DNS para el mismo túnel y reinicia solamente `cloudflared`:
+Add DNS for the same tunnel and restart `cloudflared`:
 
 ```bash
 cloudflared tunnel route dns YOUR_TUNNEL_NAME camera.r-link.site
 ```
 
-En Cloudflare Zero Trust crea una aplicación **Self-hosted** para
-`camera.r-link.site` con la misma política *Allow* que `cube.r-link.site`.
-Como la fuente está protegida, el operador debe visitar primero
-`https://camera.r-link.site/stream.mjpg` y completar Access en el mismo
-navegador que usará el Lab.
+Create a Cloudflare Zero Trust **Self-hosted** application for `camera.r-link.site` with the same *Allow* policy as `cube.r-link.site`. The operator should visit `https://camera.r-link.site/stream.mjpg` and complete Access in the same browser used for the lab.
 
-## Conectar el video a Pages y Cube
+## Connect video to Pages and the node
 
-En el build de Cloudflare Pages define:
+Set this Cloudflare Pages build variable:
 
 ```text
 PUBLIC_CAMERA_URL=https://camera.r-link.site/stream.mjpg
 ```
 
-Y al iniciar el nodo añade:
+Set these variables when starting the node:
 
 ```bash
 CAMERA_ENABLED=true \
 CAMERA_URL="https://camera.r-link.site/stream.mjpg" \
+uv run --extra web r-link-cube --host 127.0.0.1 --port 8000
 ```
 
-El frontend ya muestra esa URL en el panel de observación. `CAMERA_URL` es
-estado de producto para el nodo: el backend no proxifica ni procesa video.
+The frontend displays this URL in the observation panel. `CAMERA_URL` is status metadata for the node; the backend does not proxy or process the video stream.
 
-## Siguiente etapa: WebRTC / LiveKit
+## Future media path
 
-Un endpoint de señalización como `wss://…livekit.cloud` normalmente pertenece
-a una sala LiveKit/WebRTC, separada del API de control. La arquitectura para
-una versión de baja latencia sería:
+A signaling endpoint such as `wss://…livekit.cloud` belongs to a LiveKit/WebRTC room, separate from the control API. A lower latency design could use:
 
 ```text
-C920 -> FFmpeg/GStreamer -> WHIP o RTMP ingress -> LiveKit room -> navegador
-SO-100 -> Cube API / WSS -> SafetyGateway
+C920 → FFmpeg/GStreamer → WHIP or RTMP ingress → LiveKit room → browser
+SO-100 → Node API / WebSocket → SafetyGateway
 ```
 
-El Cube debe generar un token de sala de vida corta por sesión; las claves
-LiveKit nunca se colocan en Pages. LiveKit Ingress admite fuentes RTMP/WHIP y
-puede transcodificarlas para clientes WebRTC. Para una demo inmediata, MJPEG
-evita añadir esa infraestructura y permite validar primero el encuadre,
-autenticación y UX de la cámara.
+The node would issue a short lived room token per session. LiveKit keys must stay outside Pages. MJPEG keeps the current setup simple while camera framing, authentication, and interaction are validated.

@@ -1,72 +1,67 @@
-# Arquitectura implementada
+# Implemented architecture
 
-Última actualización: 2026-12-08
+Updated: 2026-12-08
 
-## Flujo
+## Local controller flow
 
 ```text
 HeldKeyboardListener / KeyboardQueue
-  -> CartesianController (target, workspace, gripper, hold/E-stop)
-  -> MujocoDlsIK (Jacobiano del site gripperframe, damping y warm-start)
-  -> JointCommand (límites de posición, velocidad y aceleración)
-  -> MujocoBackend o LerobotSO100Backend
-  -> RobotState medido -> FK, error, CSV y Viser
+  → CartesianController (target, workspace, gripper, hold / E-stop)
+  → MujocoDlsIK (gripperframe Jacobian, damping, warm start)
+  → JointCommand (position, velocity, and acceleration limits)
+  → MujocoBackend or LerobotSO100Backend
+  → measured RobotState → forward kinematics, error, CSV, and Viser
 ```
 
-El contrato entre capas está en `contracts.py`. Ninguna entrada conoce MuJoCo
-o LeRobot; ninguna visualización decide movimiento. Esto permite reemplazar el
-teclado por HandUMI/XR sin tocar IK, seguridad o hardware.
+Shared types live in `contracts.py`. Input handling does not know about MuJoCo or LeRobot, and visualization does not decide motion. A different input source, such as XR or a policy, can reuse the same IK and safety layers.
 
-## Archivos
+The browser path is described separately in [Cube #001](CUBE_001.md): REST and WebSocket intents pass through session checks, a watchdog, and `SafetyGateway` before reaching a robot adapter.
+
+## Layout
 
 ```text
-R_LINK/
+r-link-node/
   pyproject.toml / uv.lock
   configs/
-    teleop_so100.yaml             parámetros activos
-    so100_real.example.yaml       plantilla local para LeRobot
+    teleop_so100.yaml             controller parameters
+    so100_real.example.yaml       local LeRobot configuration template
   assets/
-    scenes/teleop_scene.xml       suelo, cubo y target mocap
-    vendor/so101/                 MJCF, URDF, meshes, licencia y hashes
+    scenes/teleop_scene.xml       floor, practice cube, and target mocap
+    vendor/so101/                 MJCF, URDF, meshes, license, and hashes
   src/r_link/
-    cli.py                        bucle y comandos instalables
-    config.py                     carga/validación YAML
-    contracts.py                  tipos comunes
-    input/keyboard.py             key-down/up mantenido -> cola thread-safe
-    control/cartesian.py          integración y estado de seguridad
-    ik/dls_mujoco.py              FK/Jacobiano/IK incremental
-    safety/limits.py              invariantes del JointCommand
-    backends/mujoco.py            física y actuadores
-    backends/viser.py             espejo web opcional
-    backends/lerobot_so100.py     follower real con doble guard
-    recording/episode.py          CSV por frame
-  tests/                          configuración, control, IK, sim, CLI y real guard
+    cli.py                        runtime loop and installed commands
+    config.py                     YAML loading and validation
+    contracts.py                  shared types
+    input/keyboard.py             held key events and thread safe queue
+    control/cartesian.py          target integration and safety states
+    ik/dls_mujoco.py              forward kinematics, Jacobian, incremental IK
+    safety/limits.py              JointCommand invariants
+    backends/mujoco.py            physics and actuators
+    backends/viser.py             optional browser mirror
+    backends/lerobot_so100.py     physical follower with two guards
+    recording/episode.py          per frame CSV recording
+    cube/                         web node API, sessions, gateway, and adapters
+  tests/                           configuration, control, IK, sim, CLI, and guards
 ```
 
-## Decisiones numéricas
+## Numerical choices
 
-- La IK jerárquica da prioridad estricta a XYZ y proyecta orientación en el
-  espacio nulo restante del brazo de 5 GDL.
-- El target usa el frame base, una caja conservadora configurable y una prueba
-  IK sin rate-limit antes de aceptar cada incremento. Un intento inalcanzable
-  no desplaza el target válido.
-- DLS aumenta damping cuando el Jacobiano se acerca a una singularidad.
-- Cada solución se recorta primero a joint limits, luego a 35 % de los límites
-  de velocidad conservadores y finalmente a 2 rad/s².
-- El gripper es independiente de IK y se expresa internamente en `[0, 1]`.
-- E-stop y hold mandan la posición articular medida; rearmar reancla el target
-  en el TCP actual y reinicia el historial de velocidad.
+- Hierarchical IK strictly prioritizes XYZ and projects orientation into the remaining null space of the five degree of freedom arm.
+- The target stays in the base frame and a conservative configurable workspace. IK feasibility is checked before accepting an increment; an unreachable request does not move the last valid target.
+- Damped least squares increases damping near singularities.
+- Each solution is constrained by joint limits, conservative velocity limits, and acceleration limits.
+- The gripper is independent of IK and represented internally in `[0, 1]`.
+- E-stop and hold command the measured joint position. Rearming anchors the target at the current TCP and resets velocity history.
 
-## Estado de las fases
+## Implemented stages
 
-| Fase | Estado | Evidencia |
-|---|---|---|
-| Activos y cinemática | completada | validador carga 5 joints, gripper y TCP |
-| MuJoCo + teclado | completada | viewer y modo scripted/headless |
-| IK y límites | completada para MVP | tests de error, joint limits y rate limit |
-| Viser/observabilidad | completada | espejo web y CSV |
-| LeRobot dataset | pendiente | el CSV actual es diagnóstico, no formato canónico |
-| SO-100 real | demostrado en Cube #001 | [video de teleoperación remota](https://github.com/mbrq13/r-link-web/blob/main/docs/media/r-link-demo.mp4); cada brazo necesita su propia calibración |
+| Stage | Status | Evidence |
+| --- | --- | --- |
+| Assets and kinematics | Complete | Validator loads the arm joints, gripper, and TCP. |
+| MuJoCo and keyboard | Complete | Viewer and scripted headless mode. |
+| IK and limits | Implemented | Tests cover error, joint limits, and rate limits. |
+| Viser and recording | Implemented | Browser mirror and CSV output. |
+| LeRobot dataset export | Pending | The current CSV is diagnostic, not a canonical LeRobot dataset. |
+| Physical SO-100 | Demonstrated on Cube #001 | [Remote operation video](https://r-link.site/demo.html); each new arm needs its own calibration. |
 
-Para otro brazo físico, comprueba los signos, offsets y rangos de cada joint y
-del gripper mediante lectura antes de permitir comandos.
+For another physical arm, verify joint signs, offsets, and ranges and the gripper range by read only inspection before allowing motion.

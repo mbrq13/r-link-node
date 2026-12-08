@@ -1,13 +1,11 @@
-# Asignación segura de IDs — SO-100
+# Safe SO-100 servo ID assignment
 
-Los seis Feetech STS3215 nuevos suelen llegar con ID `1`. Nunca conectes dos
-servos nuevos al mismo bus durante esta etapa: responderían al mismo ID y una
-escritura EEPROM podría afectar a ambos.
+New Feetech STS3215 servos often arrive with ID `1`. Never connect two unconfigured servos to the same bus during ID assignment: both would answer to the same ID, and an EEPROM write could affect both.
 
-La asignación oficial para el follower SO-100 es:
+The SO-100 follower uses these IDs:
 
 | ID | Motor |
-|---:|---|
+| ---: | --- |
 | 1 | `shoulder_pan` |
 | 2 | `shoulder_lift` |
 | 3 | `elbow_flex` |
@@ -15,32 +13,30 @@ La asignación oficial para el follower SO-100 es:
 | 5 | `wrist_roll` |
 | 6 | `gripper` |
 
-El wrapper local llama a la herramienta oficial de LeRobot, que configura ID y
-baudrate de cada servo de manera interactiva. No implementa un protocolo propio
-ni adivina la configuración del bus.
+The local wrapper calls LeRobot's official interactive setup tool to set each servo ID and baud rate. It does not implement a separate bus protocol or guess the configuration.
 
-## Antes de escribir
+## Before writing
 
-1. El brazo debe estar sin ensamblar o con los motores aislados.
-2. Conecta el adaptador USB Feetech y fuente de 12 V. Identifica su puerto:
+1. Keep the arm unassembled or the motors isolated.
+2. Connect the Feetech USB adapter and 12 V supply, then find the port:
 
    ```bash
    uv run --extra real lerobot-find-port
    ```
 
-3. Conecta **solo un** STS3215 al adaptador, sin cadena entre servos.
-4. Apaga la fuente cada vez que cambies el cable de un servo.
+3. Connect **one** STS3215 to the adapter, without a servo chain.
+4. Turn off the supply whenever changing a servo cable.
 
-## Ejecución
+## Assignment
 
-Primero revisa el plan; este comando no toca hardware:
+Review the plan first; this command does not write to hardware:
 
 ```bash
-cd /home/mbrq/NONHUMAN/HUMANOID_FULLSTACK/R_LINK
+cd r-link-node
 uv run --extra real python scripts/setup_so100_motor_ids.py --port /dev/ttyACM0
 ```
 
-Cuando el puerto y el montaje sean correctos, ejecuta:
+When the port and wiring are correct, run:
 
 ```bash
 uv run --extra real python scripts/setup_so100_motor_ids.py \
@@ -49,16 +45,11 @@ uv run --extra real python scripts/setup_so100_motor_ids.py \
   --i-understand-one-servo-only
 ```
 
-LeRobot pedirá los motores en este orden: `gripper` (ID 6), `wrist_roll` (5),
-`wrist_flex` (4), `elbow_flex` (3), `shoulder_lift` (2) y `shoulder_pan` (1).
-Deja conectado únicamente el motor solicitado, restaura alimentación y recién
-entonces pulsa Enter. Al acabar, arma la cadena desde `shoulder_pan` hacia el
-gripper y conecta `shoulder_pan` al adaptador.
+LeRobot requests the motors in this order: `gripper` (6), `wrist_roll` (5), `wrist_flex` (4), `elbow_flex` (3), `shoulder_lift` (2), then `shoulder_pan` (1). Leave only the requested motor connected, restore power, and only then press Enter. Once finished, assemble the chain from `shoulder_pan` to the gripper and connect `shoulder_pan` to the adapter.
 
-## Verificación de lectura
+## Read only verification
 
-Con la cadena ensamblada y alimentada, este lector hace pings y no escribe la
-EEPROM. Debe informar IDs `1, 2, 3, 4, 5, 6` a `1,000,000` baud:
+With the assembled chain powered, this scanner pings the bus without writing EEPROM. It should report IDs `1, 2, 3, 4, 5, 6` at 1,000,000 baud:
 
 ```bash
 uv run --extra real python scripts/scan_so100_motor_ids.py \
@@ -66,11 +57,6 @@ uv run --extra real python scripts/scan_so100_motor_ids.py \
   --expect-so100
 ```
 
-Para verificar qué ID tiene un servo aislado, conecta solo ese servo y ejecuta
-el mismo comando sin `--expect-so100`. El bus puede decir qué IDs responden,
-pero no puede saber qué pieza física es cada una: esa correspondencia se fija
-al asignarlo y etiquetarlo antes del ensamblaje.
+To check one isolated servo, connect only that servo and run the same command without `--expect-so100`. The bus reports which IDs respond; it cannot identify which physical part each ID represents. Assign and label that mapping before assembly.
 
-Después, configura los ceros y rangos con la calibración oficial de LeRobot
-antes de activar el backend real de R_LINK. Consulta también la guía oficial de
-[configuración SO-100](https://huggingface.co/docs/lerobot/so100).
+Then calibrate zeros and ranges with LeRobot before enabling the physical R//LINK backend. See the official [SO-100 setup guide](https://huggingface.co/docs/lerobot/so100).

@@ -1,33 +1,25 @@
-# Demo web remota — Cube #001
+# Remote web operation: Cube #001
 
-La página pública no abre USB ni expone un puerto serie. El camino es:
+The public page does not open USB or expose a serial port. The control route is:
 
 ```text
 https://lab.r-link.site (Cloudflare Pages)
-  -> HTTPS / WSS
+  → HTTPS / WebSocket
 https://cube.r-link.site (Cloudflare Tunnel + Access)
-  -> http://127.0.0.1:8000 (este computador)
-  -> SafetyGateway -> SO-100
+  → http://127.0.0.1:8000 (robot host)
+  → SafetyGateway → SO-100
 ```
 
-## Arranque local del nodo físico
+## Start the physical node locally
 
-Hazlo con el espacio despejado, fuente/E-stop accesibles y **sin** ejecutar a
-la vez `r-link-teleop`, `inspect_so100_state.py`, MuJoCo u otro proceso que
-abra `/dev/ttyACM0`. Este perfil usa la calibración propia del brazo y los
-límites de `teleop_so100_real.yaml`; no uses el perfil de depuración ni el
-perfil temporal de commissioning para una demo remota.
+Clear the workspace and keep motor power and the physical stop reachable. Do not run `r-link-teleop`, `inspect_so100_state.py`, MuJoCo, or another process that opens `/dev/ttyACM0` at the same time. The physical configuration uses the arm's own calibration and the limits in `teleop_so100_real.yaml`. Do not use the debugging profile or temporary commissioning profile for normal remote operation.
 
-Si ya existe un perfil operativo de rangos medidos para este brazo, usa
-`ROBOT_PROFILE_PATH`. Si aún no existe, el nodo puede arrancar **sólo** con
-`CARTESIAN_TELEOP_ENABLED=true`: en ese modo quedan bloqueados el código y los
-movimientos articulares directos. La teleoperación de flechas valida la
-factibilidad contra el modelo MuJoCo/URDF y el horizonte físico por comando;
-no reutiliza una ventana de commissioning de ±grados como si fuese un rango
-operativo.
+If you already measured an operating range profile for this arm, set `ROBOT_PROFILE_PATH`. Without that profile, the node may start **only** with `CARTESIAN_TELEOP_ENABLED=true`: restricted code and direct joint motion stay disabled. Browser arrows are checked against MuJoCo/URDF feasibility and a per command physical horizon. A temporary ± degree commissioning range is never treated as an operating range.
+
+From the directory containing both repositories:
 
 ```bash
-cd r-link-node  # desde el directorio que contiene ambos repositorios
+cd r-link-node
 
 ROBOT_BACKEND=soarm \
 SOARM_CONFIG_PATH="$PWD/configs/so100_real.yaml" \
@@ -39,35 +31,20 @@ ALLOWED_ORIGINS="https://lab.r-link.site,https://r-link.site" \
 uv run --extra real --extra web r-link-cube --host 127.0.0.1 --port 8000
 ```
 
-Cuando tengas el perfil medido, añádelo al mismo comando:
+When the measured profile is ready, add it to the same environment:
 
 ```bash
-ROBOT_PROFILE_PATH="/RUTA/PRIVADA/soarm-001-operating-profile.yaml"
+ROBOT_PROFILE_PATH="/PRIVATE/PATH/soarm-001-operating-profile.yaml"
 ```
 
-`CARTESIAN_STEP_M=0.004` significa 4 mm por pulsación. No subas
-`MAX_COMMAND_DELTA` por Internet: es la barrera independiente entre la IK y el
-driver de cada servo. El nodo debe mostrar `CARTESIAN WEB TELEOP ENABLED` y
-`NODE READY`; comprueba localmente `curl http://127.0.0.1:8000/health` antes de
-abrir el túnel.
+`CARTESIAN_STEP_M=0.004` requests a 4 mm step. Do not raise `MAX_COMMAND_DELTA` for Internet access: it is an independent barrier between IK and the servo driver. The node should log `CARTESIAN WEB TELEOP ENABLED` and `NODE READY`. Check `curl http://127.0.0.1:8000/health` locally before starting the tunnel.
 
-Para reproducir el perfil físico de depuración que fue validado localmente,
-pero conservar sólo el suelo de Z como borde de workspace, sustituye en el
-comando anterior:
+The `configs/teleop_so100_web_physical_demo.yaml` profile was used for supervised physical investigation with only a floor on the workspace Z axis. It still keeps URDF joint limits and the per servo horizon. Use it only with the arm under physical supervision.
 
-```bash
-TELEOP_CONFIG_PATH="$PWD/configs/teleop_so100_web_physical_demo.yaml"
-```
+## Cloudflare Tunnel and Access
 
-Es un perfil de demostración consciente: no quita los límites URDF ni el
-horizonte físico por servo. No lo uses con el brazo sin supervisión física.
-
-## Cloudflare Tunnel y Access
-
-1. En Cloudflare Zero Trust, crea una aplicación **Self-hosted** para
-   `cube.r-link.site` y una política *Allow* que incluya solamente tu correo y
-   los operadores autorizados. Haz esto **antes** de iniciar el túnel.
-2. Crea un túnel en el host y usa `cloudflare/config.example.yml` como base:
+1. In Cloudflare Zero Trust, create a **Self-hosted** application for `cube.r-link.site` with an *Allow* policy limited to authorized operators. Do this before starting the tunnel.
+2. Create a tunnel on the robot host using `cloudflare/config.example.yml` as a template:
 
    ```yaml
    ingress:
@@ -76,12 +53,7 @@ horizonte físico por servo. No lo uses con el brazo sin supervisión física.
      - service: http_status:404
    ```
 
-3. Ejecuta `cloudflared tunnel --config /ruta/config.yml run`. No abras el
-   puerto 8000 en el router ni enlaces el proceso a `0.0.0.0`.
-4. Desde un teléfono con sesión de Access, visita
-   `https://cube.r-link.site/health`. Debe redirigir primero al login de
-   Cloudflare Access y luego devolver JSON. No compartas una URL que pase esa
-   comprobación con alguien no autorizado.
+3. Run `cloudflared tunnel --config /path/to/config.yml run`. Do not open port 8000 on the router or bind the API to `0.0.0.0`.
+4. From a phone with Access authorization, visit `https://cube.r-link.site/health`. It should first request Cloudflare Access login and then return JSON. Verify that an unauthorized visitor cannot reach the endpoint.
 
-Cloudflare Access protege el borde; el token temporal de sesión del Cube sigue
-en memoria del navegador y el watchdog para el brazo al perder heartbeats.
+Cloudflare Access protects the public edge. The temporary Cube session token remains in browser memory, and the watchdog stops arm motion if heartbeats are lost.
