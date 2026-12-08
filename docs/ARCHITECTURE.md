@@ -1,6 +1,6 @@
 # Arquitectura implementada
 
-Última actualización: 2026-08-25
+Última actualización: 2026-12-08
 
 ## Flujo
 
@@ -66,7 +66,7 @@ R_LINK/
 | IK y límites | completada para MVP | tests de error, joint limits y rate limit |
 | Viser/observabilidad | completada | espejo web y CSV |
 | LeRobot dataset | pendiente | el CSV actual es diagnóstico, no formato canónico |
-| SO-100 real | implementado, no validado con hardware | doble guard y mapeo configurable |
+| SO-100 real | demostrado en Cube #001 | [video de teleoperación remota](https://github.com/mbrq13/r-link-web/blob/main/docs/media/r-link-demo.mp4); cada brazo necesita su propia calibración |
 
-La siguiente validación física debe comprobar signos/offsets de cada joint y
-rango del gripper mediante lectura solamente antes de permitir comandos.
+Para otro brazo físico, comprueba los signos, offsets y rangos de cada joint y
+del gripper mediante lectura antes de permitir comandos.

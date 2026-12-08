@@ -1,158 +1,108 @@
-# R_LINK — teleoperación cartesiana SO-100/SO-101
+# R//LINK Node
 
-![R//LINK Cube #001 control plane](docs/assets/control-plane.svg)
+**Control remoto supervisado para robots físicos.** R//LINK conecta una interfaz web con un nodo instalado junto al robot. El primer nodo, **Cube #001**, controla un SO-ARM y publica estado, teleoperación cartesiana y ejecución restringida de programas. El mismo código puede funcionar con MuJoCo, un backend simulado para pruebas o el brazo físico mediante LeRobot/Feetech.
 
-## R//LINK Blueprint Demo Setup
+La interfaz pública y el panel de operación están en [r-link-web](https://github.com/mbrq13/r-link-web). Este repositorio contiene el runtime del nodo, la API, los límites de movimiento y las instrucciones para preparar el hardware.
 
-`r-link-cube` (or `scripts/start-cube.sh`) adds a browser control plane without
-replacing the local teleop tool: one-session control, watchdog/STOP handling,
-safe calibrated joint jogging, AST-restricted code, simulation preflight, and
-a static frontend. Read [the Cube operating guide](docs/CUBE_001.md) before
-exposing a node or connecting real hardware. Tunnel setup is in
-[cloudflare/README.md](cloudflare/README.md).
+![Flujo de control de R//LINK Node](docs/assets/control-plane.svg)
 
-The separately deployed product UI now lives in the `r-link-web` repository;
-this node exposes only its authenticated API and operational documentation.
+## En funcionamiento
 
-Última actualización: 2026-08-25
+[![Sesión de teleoperación de Cube #001](https://raw.githubusercontent.com/mbrq13/r-link-web/main/docs/assets/live-cockpit.jpg)](https://github.com/mbrq13/r-link-web/blob/main/docs/media/r-link-demo.mp4)
 
-Implementación funcional para mover el TCP de un SO-100/101 con teclado,
-resolver IK DLS de posición y orientación y ejecutar el movimiento en MuJoCo.
-Incluye gripper, rechazo cinemático de targets inalcanzables, límites de
-workspace/joints, velocidad y aceleración, E-stop lógico, grabación CSV, visor
-web Viser opcional y un backend LeRobot bloqueado por seguridad.
+[Ver el video de la operación remota](https://github.com/mbrq13/r-link-web/blob/main/docs/media/r-link-demo.mp4) · [Abrir la web](https://github.com/mbrq13/r-link-web)
 
-```text
-teclado -> target cartesiano limitado -> IK DLS con warm-start
-        -> q limitado -> actuadores MuJoCo / SO-100 LeRobot
-        -> FK, error y episodio timestamped
+El video muestra una sesión real desde un teléfono: cámara del espacio de trabajo, controles XYZ y gripper, estado del nodo y botón de parada. Es una demostración de Cube #001, no una promesa de acceso público a otros robots.
+
+## Cómo funciona
+
+```mermaid
+flowchart LR
+    A[Operador en R//LINK Web] -->|HTTPS: estado y sesión| B[API del nodo]
+    A -->|WebSocket: heartbeat y comandos| B
+    C[Cámara MJPEG] -->|Video de observación| A
+    B --> D[Sesión única y watchdog]
+    D --> E[SafetyGateway]
+    E --> F[IK y límites de movimiento]
+    F --> G[MuJoCo / mock / SO-ARM físico]
+    G -->|Estado medido| B
+    B -->|Programa restringido| H[Validación y preflight en MuJoCo]
+    H -->|Ejecución autorizada| E
 ```
 
-## Instalación
+- **Control:** el navegador solicita pasos cartesianos finitos; el nodo calcula IK, comprueba límites y envía los objetivos articulares. El navegador no escribe en el bus de servos.
+- **Sesión:** solo un operador controla el nodo a la vez. La pérdida del WebSocket o de los heartbeats, STOP y el cierre de sesión detienen el movimiento mediante `SafetyGateway`.
+- **Código:** se acepta un conjunto pequeño de llamadas `robot.*` y `sleep()`. Antes de ejecutarlo en el brazo físico se valida, se prueba en MuJoCo y se exige confirmación explícita.
+- **Video:** la cámara se publica por separado; su disponibilidad se muestra en la web y no otorga autoridad de movimiento.
+
+Consulta el [modelo operativo y de seguridad](docs/CUBE_001.md) y el [contrato de la API](docs/API_CONTRACT.md) para los detalles.
+
+## Inicio rápido: nodo y web en simulación
+
+Requisitos: Python 3.10 o superior, [`uv`](https://docs.astral.sh/uv/) y un navegador. Para la interfaz también se necesita el repositorio web hermano.
 
 ```bash
-cd /home/mbrq/NONHUMAN/HUMANOID_FULLSTACK/R_LINK
-uv sync --extra dev --extra viser
-uv run r-link-validate-assets
+git clone https://github.com/mbrq13/r-link-node.git
+git clone https://github.com/mbrq13/r-link-web.git
+cd r-link-node
+uv sync --extra web --extra dev
+cp .env.example .env
+scripts/start-cube.sh
 ```
 
-El proyecto incorpora el MJCF, URDF y meshes oficiales en una revisión fijada;
-no necesita descargar activos durante la ejecución.
+En otra terminal, desde el directorio que contiene ambos repositorios:
 
-## Ejecutar la simulación
+```bash
+cd r-link-web
+PUBLIC_API_URL=http://127.0.0.1:8000 \
+PUBLIC_WS_URL=ws://127.0.0.1:8000 \
+scripts/prepare-frontend-config.sh
+scripts/start-frontend-dev.sh
+```
+
+Abre `http://127.0.0.1:3000`; comprueba el nodo en `http://127.0.0.1:8000/health`. `ROBOT_BACKEND=sim` es el valor inicial. Para ver la misma simulación que recibe los comandos web, activa `SIM_VIEWER_ENABLED=true` en `.env` antes de arrancar el nodo. El comando de teclado que sigue usa **otro proceso** de MuJoCo.
+
+## Teleoperación local con teclado
 
 ```bash
 uv run r-link-teleop
 ```
 
-Se abre el viewer de MuJoCo. Las teclas de movimiento se pueden mantener
-presionadas: se integran a 30 Hz hasta soltarlas. La esfera roja y sus ejes RGB
-son la pose target; el site del gripper es el TCP alcanzado. Una esfera naranja
-breve marca un intento rechazado por límites cinemáticos o articulares.
+| Teclas | Acción |
+| --- | --- |
+| `W/S`, `A/D`, `R/F` | Desplazar el TCP en X, Y y Z |
+| `U/M`, `I/K`, `J/L` | Ajustar roll, pitch y yaw |
+| `O/P` | Abrir y cerrar el gripper |
+| `T` | Modo de precisión |
+| `Space`, `Esc`, `N` | Hold, parada lógica y rearme |
+| `H`, `Q` | Volver a home y salir |
 
-| Tecla | Acción |
-|---|---|
-| `W` / `S` | +X / -X en el frame de la base |
-| `A` / `D` | +Y / -Y |
-| `R` / `F` | subir / bajar Z |
-| `U` / `M` | roll + / - alrededor de X base |
-| `I` / `K` | pitch + / - alrededor de Y base |
-| `J` / `L` | yaw + / - alrededor de Z base |
-| `O` / `P` | abrir / cerrar gripper |
-| `T` | alternar modo precisión |
-| `Space` | alternar armado / hold |
-| `Esc` | E-stop lógico enclavado |
-| `N` | rearmar y reanclar al TCP medido |
-| `H` | regresar suavemente al TCP home |
-| `Q` | salir |
-
-Cada ciclo sostenido solicita 4 mm o 3°; precisión solicita 1 mm o 1°. Un ciclo
-no admite más de 4 mm ni 3°. La IK corre a 30 Hz, MuJoCo a 500 Hz y los comandos
-articulares quedan limitados a 0.35 rad/s y 2 rad/s² con el perfil incluido.
-
-El SO-100 tiene cinco GDL, pero una pose cartesiana completa tiene seis. Por eso
-XYZ tiene prioridad y la orientación usa los dos grados restantes. No toda
-combinación roll/pitch/yaw es alcanzable: la rotación que no se pueda cumplir se
-rechaza y los ejes del target dejan de avanzar.
-
-Además, antes de aceptar otro incremento se aplica una correa de seguimiento de
-20 mm y 12° respecto al TCP medido. Si el robot se retrasa por sus límites de
-velocidad, el target espera en lugar de seguir alejándose. El estado muestra
-`TRACK-POS` o `TRACK-ORI`; `POS` y `ORI` indican en cambio un rechazo cinemático.
-
-### Estados de seguridad
-
-- `ARMED`: las teclas actualizan el target y el brazo lo sigue.
-- `HOLD`: `Space` congela el comando en el estado medido; las teclas de
-  movimiento se ignoran. Otro `Space` vuelve a `ARMED`.
-- `E-STOP`: `Esc` enclava una parada lógica. `Space` no la desactiva.
-- `REARM`: `N` limpia el E-stop, reancla la pose target al TCP medido y arma de
-  nuevo, evitando un salto hacia un target antiguo.
-
-## Viser y registro
-
-Viser replica el robot, target, TCP, error y modo de seguridad en navegador:
+El controlador limita el workspace, las articulaciones, la velocidad y la aceleración. La IK da prioridad a la posición XYZ porque el SO-100 dispone de cinco grados de libertad. Para observar estados en Viser o registrar un episodio CSV:
 
 ```bash
-uv run r-link-teleop --viser --viser-port 8080
-```
-
-Durante la teleoperación física úsalo desde el mismo proceso para depurar la
-cadena completa. Abre `http://127.0.0.1:8081` en el navegador:
-
-```bash
-uv run --extra real --extra viser r-link-teleop \
-  --backend real --headless --viser --viser-port 8081 \
-  --config configs/teleop_so100_real.yaml \
-  --real-config configs/so100_real.yaml --enable-real
-```
-
-La esfera naranja es el TCP solicitado por teclado; la azul es el TCP que el
-IK puede alcanzar con sus límites; la verde es el TCP inferido desde los
-encoders del brazo real. El panel distingue el error de IK del error de
-seguimiento físico: si azul y naranja coinciden pero verde no, el problema no
-es la simulación ni el solver, sino el accionamiento físico.
-
-Para grabar cada frame en CSV:
-
-```bash
+uv run --extra viser r-link-teleop --viser --viser-port 8080
 uv run r-link-teleop --record outputs/episode_001.csv
 ```
 
-El CSV conserva pose target/TCP, error IK lineal/angular, rechazos, joints,
-velocidades, gripper, teclas y estado de seguridad. Es un formato de diagnóstico;
-la exportación LeRobot será la capa de dataset posterior.
+## Brazo físico y despliegue remoto
 
-## Ejecución headless reproducible
+El backend `soarm` requiere configuración del puerto serie y un paro físico accesible. El movimiento articular directo y el código sobre el robot exigen un perfil de rangos medidos; la teleoperación cartesiana puede habilitarse por separado con los límites del modelo y el horizonte físico por comando. El nodo se ejecuta localmente; para acceso remoto se usa Cloudflare Tunnel y una política de Access. Sigue estas guías en orden:
 
-```bash
-uv run r-link-teleop \
-  --headless --steps 120 --no-realtime \
-  --script w,w,w,r,r,a,o,o,p \
-  --record outputs/demo.csv
-```
+1. [IDs y preparación de servos](docs/SERVO_IDS_SO100.md) y [configuración del SO-100 real](docs/REAL_SO100.md).
+2. [Teleoperación web física](docs/REMOTE_WEB_DEMO.md) y [cámara MJPEG](docs/CAMERA_MJPEG.md).
+3. [Ejecución en LattePanda](docs/LATTEPANDA_RUNBOOK.md) y [túnel](cloudflare/README.md).
 
-Sirve para CI, medir IK y reproducir fallos sin una pantalla. Para ejecutar
-todos los checks en un entorno donde ROS haya definido `PYTHONPATH`:
+`ROBOT_BACKEND=soarm` no usa límites inventados si falta la calibración. El modo cartesiano físico requiere `CARTESIAN_TELEOP_ENABLED=true` después de proteger el acceso al nodo.
+
+## Desarrollo y documentación
 
 ```bash
 bash scripts/check.sh
 ```
 
-## Brazo físico
+Ese comando ejecuta lint, pruebas, validación de activos y una sesión headless reproducible. Los modelos y meshes necesarios están incluidos en `assets/vendor/so101/` con su [procedencia y licencia](assets/README.md).
 
-El adaptador está en `src/r_link/backends/lerobot_so100.py`, pero mover hardware
-requiere deliberadamente dos desbloqueos, una configuración local y la
-calibración previa de LeRobot. Consulta [Paso al SO-100 real](docs/REAL_SO100.md).
-Nunca pruebes el backend real sin E-stop físico y workspace despejado.
-Antes de ensamblar la cadena de servos, consulta [Asignación segura de IDs
-SO-100](docs/SERVO_IDS_SO100.md): los STS3215 nuevos comparten habitualmente el
-ID de fábrica y deben configurarse uno a uno.
-
-## Documentación
-
-- [Arquitectura implementada](docs/ARCHITECTURE.md)
-- [Estado del arte](docs/STATE_OF_ART.md)
-- [Activos y procedencia](assets/README.md)
-- [Paso al SO-100 real](docs/REAL_SO100.md)
-- [Runbook de despliegue LattePanda](docs/LATTEPANDA_RUNBOOK.md)
+- [Arquitectura del controlador local](docs/ARCHITECTURE.md)
+- [Modelo operativo de Cube #001](docs/CUBE_001.md)
+- [Contrato REST y WebSocket](docs/API_CONTRACT.md)
+- [Investigación y referencias técnicas](docs/STATE_OF_ART.md)

@@ -27,7 +27,7 @@ no reutiliza una ventana de commissioning de ±grados como si fuese un rango
 operativo.
 
 ```bash
-cd /home/mbrq/NONHUMAN/HUMANOID_FULLSTACK/R_LINK/r-link-node
+cd r-link-node  # desde el directorio que contiene ambos repositorios
 
 ROBOT_BACKEND=soarm \
 SOARM_CONFIG_PATH="$PWD/configs/so100_real.yaml" \
